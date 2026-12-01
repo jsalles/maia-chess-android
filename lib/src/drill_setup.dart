@@ -697,8 +697,7 @@ class _DrillsPageState extends State<DrillsPage> {
               title: Text(drillTitle(context, selection, catalog)),
               subtitle: Text(
                 [
-                  if (drillSubtitle(context, selection) case final subtitle?)
-                    subtitle,
+                  ?drillSubtitle(context, selection),
                   drillSettingsSummary(context, selection),
                 ].join('\n'),
               ),

@@ -137,7 +137,7 @@ class DrillSelection {
         final traits = rawTraits is List
             ? [
                 for (final key in rawTraits)
-                  if (EndgameTrait.fromKey(key) case final trait?) trait,
+                  ?EndgameTrait.fromKey(key),
               ]
             : const <EndgameTrait>[];
         final count = value['positionCount'];
@@ -539,7 +539,7 @@ class DrillPreset {
     if (raw is! List) return null;
     final selections = [
       for (final item in raw)
-        if (DrillSelection.fromJson(item) case final selection?) selection,
+        ?DrillSelection.fromJson(item),
     ];
     if (selections.isEmpty) return null;
     return DrillPreset(
@@ -620,7 +620,7 @@ class DrillStore {
     if (value is! List) return const [];
     return [
       for (final item in value.take(drillMaximumQueue))
-        if (DrillSelection.fromJson(item) case final selection?) selection,
+        ?DrillSelection.fromJson(item),
     ];
   }
 
@@ -648,7 +648,7 @@ class DrillStore {
     if (value is! List) return const [];
     return [
       for (final item in value.take(drillMaximumPresets))
-        if (DrillPreset.fromJson(item) case final preset?) preset,
+        ?DrillPreset.fromJson(item),
     ];
   }
 
@@ -666,7 +666,7 @@ class DrillStore {
     if (value is! List) return const [];
     return [
       for (final item in value.take(drillMaximumHistory))
-        if (DrillHistoryEntry.fromJson(item) case final entry?) entry,
+        ?DrillHistoryEntry.fromJson(item),
     ];
   }
 
