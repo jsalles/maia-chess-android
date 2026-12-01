@@ -115,12 +115,17 @@ class DrillCatalog {
   final List<DrillOpening> openings;
   final List<DrillEndgameCategory> endgames;
 
+  static DrillCatalog? _loaded;
   static Future<DrillCatalog>? _loading;
 
   static Future<DrillCatalog> load() async {
+    // Return the parsed value, not the original future: awaiting a future
+    // completed in another zone (a test's setUpAll) would schedule this
+    // caller's continuation in that zone.
+    if (_loaded case final catalog?) return catalog;
     final loading = _loading ??= _load();
     try {
-      return await loading;
+      return _loaded = await loading;
     } catch (_) {
       // A failed asset read must not poison later attempts.
       if (identical(_loading, loading)) _loading = null;
