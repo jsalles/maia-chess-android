@@ -13,31 +13,28 @@ Widget _app(Widget home) => MaterialApp(
 void main() {
   final strings = lookupAppLocalizations(const Locale('en'));
 
+  // Large assets decode on a background isolate; load them outside the
+  // fake-async test zone, as other tests do for opening names.
+  setUpAll(DrillCatalog.load);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('setup adds an opening line and stores the selection', (
     tester,
   ) async {
-    // Large assets decode on a background isolate; load them outside the
-    // fake-async zone so the page receives the cached catalog.
-    await tester.runAsync(DrillCatalog.load);
     await tester.pumpWidget(_app(const DrillsPage()));
     await tester.pumpAndSettle();
     expect(find.text(strings.drillQueueEmpty), findsOneWidget);
 
-    final list = find.descendant(
-      of: find.byKey(const ValueKey('drill-setup-list')),
-      matching: find.byType(Scrollable),
-    );
-    await tester.scrollUntilVisible(
-      find.text('Italian Game'),
-      200,
-      scrollable: list.first,
-    );
-    await tester.tap(find.text('Italian Game'));
+    // Searching expands the matching opening, so its lines are built.
+    final search = find.byKey(const ValueKey('drill-opening-search'));
+    await tester.ensureVisible(search);
+    await tester.enterText(search, 'Italian');
+    // Drop focus so the blinking cursor cannot keep scheduling frames.
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     final line = find.byKey(const ValueKey('drill-line-italian-game'));
     await tester.ensureVisible(line);
+    await tester.pumpAndSettle();
     await tester.tap(line);
     await tester.pumpAndSettle();
 
