@@ -20,6 +20,14 @@ require(releaseSigningValues.all { it == null } || releaseSigningValues.all { it
         "MOBILE_MAIA_KEY_PASSWORD together."
 }
 
+// Personal test builds only: a package suffix and label so the build installs
+// beside the official app. Unset for official and F-Droid builds.
+val testAppSuffix = System.getenv("MOBILE_MAIA_TEST_APP_SUFFIX")
+
+require(testAppSuffix == null || Regex("^\\.[a-z][a-z0-9_]*$").matches(testAppSuffix)) {
+    "MOBILE_MAIA_TEST_APP_SUFFIX must look like .drills"
+}
+
 val maiaRuntimeVersion = "1.24.3"
 
 dependencies {
@@ -44,6 +52,9 @@ android {
 
     defaultConfig {
         applicationId = "com.dash1971.maia_chess"
+        if (testAppSuffix != null) applicationIdSuffix = testAppSuffix
+        manifestPlaceholders["appLabel"] =
+            if (testAppSuffix == null) "Mobile Maia" else "Maia Drills"
         // Unflavored Stable keeps the canonical F-Droid build command.
         // The shared native transport gates experimental boards on this value.
         buildConfigField("String", "FLAVOR", "\"stable\"")

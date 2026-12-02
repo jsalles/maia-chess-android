@@ -81,6 +81,16 @@ selections store their PGN so presets survive dataset changes.
 
 Data provenance is recorded in [third-party notices](../THIRD_PARTY_NOTICES.md).
 
+## Fork test builds
+
+`.github/workflows/test-apk.yml` (fork-only, not for upstream) builds a signed
+APK on every push to `feature/drills` or on demand. With
+`MOBILE_MAIA_TEST_APP_SUFFIX=.drills` the app installs as
+`com.dash1971.maia_chess.drills`, labelled "Maia Drills", beside the official
+app and with separate storage. Unset, the build is unchanged. It needs the
+`MAIA_TEST_KEYSTORE_BASE64` and `MAIA_TEST_KEYSTORE_PASSWORD` repository
+secrets; the keystore alias must be `mobile-maia`.
+
 ## Not yet verified
 
 - Device testing, including rating-estimate duration on a phone.
