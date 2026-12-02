@@ -67,6 +67,10 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
           export MOBILE_MAIA_KEYSTORE="$keystore"
           flutter pub get --enforce-lockfile
+          # As in tool/build_android_release.sh: the release configuration pass
+          # drops test-only native plugins (integration_test) from the
+          # generated plugin registrant before compiling.
+          flutter build apk --release --config-only
           flutter build apk --release --no-pub
           rm -f "$keystore"
           mkdir -p dist
