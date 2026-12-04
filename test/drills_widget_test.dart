@@ -211,7 +211,7 @@ void main() {
     expect(find.text(strings.drillReport), findsOneWidget);
     expect(find.byKey(const ValueKey('drill-accuracy')), findsOneWidget);
     expect(
-      find.text(strings.drillEstimatedRatingValue('1,400')),
+      find.text(strings.drillEstimatedRatingValue('1400')),
       findsOneWidget,
     );
     expect(
