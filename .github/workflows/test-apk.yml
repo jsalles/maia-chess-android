@@ -9,7 +9,7 @@
 name: Signed test APK
 on:
   push:
-    branches: [feature/drills]
+    branches: [main, 'feature/**']
   workflow_dispatch:
 permissions:
   contents: read

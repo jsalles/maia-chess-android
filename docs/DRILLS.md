@@ -25,12 +25,22 @@ matches the player.
 - A drill ends when the player reaches the move target, the game ends, or the
   player taps **End drill**. **Keep playing** extends a drill that reached its
   target by the same number of moves.
+- The selected drills loop. **Next drill** after the last one starts another
+  round, which re-resolves random sides and samples new endgame positions.
+  **Finish** ends the session and lists the drills played.
+- A drill with at least one player move is saved to history as soon as it
+  ends, with all its moves. Stockfish analysis and the rating estimate then run
+  in the background, one drill at a time, and are stored with the entry. Maia's
+  replies in the next drill take priority over background analysis. Keep
+  playing and ending again replaces the entry and restarts its analysis.
 - **View report** shows the player's accuracy, move classifications, the
   evaluation graph with a board for any position, key inaccuracies with the
   engine's best move, and the estimated rating. **Analysis Board** opens the
   whole drill, including the preset line, in the existing Analysis Board.
-- Selections can be saved as **presets**. Completed drills are kept in a local
-  **history** of up to 50 entries.
+- Selections can be saved as **presets**. **Drill history** keeps up to 50
+  drills with their moves, accuracy and estimated rating; tapping one reopens
+  its report, from which **Analysis Board** opens the drill. Entries saved by
+  the first version have no moves and show only their summary.
 
 ## Differences from the website
 
@@ -66,7 +76,7 @@ Shared preferences only, separate from saved games:
 | `drillQueueV1` | Selected drills |
 | `drillDefaultsV1` | Side, rating, moves and endgame position count for new drills |
 | `drillPresetsV1` | Up to 24 named presets |
-| `drillHistoryV1` | Up to 50 completed drill summaries |
+| `drillHistoryV2` | Up to 50 finished drills: moves, Stockfish scores and classifications, rating estimate. Replaces `drillHistoryV1` summaries, which are read once and migrated |
 
 Corrupt values are ignored and fall back to defaults. Opening and custom
 selections store their PGN so presets survive dataset changes.
@@ -75,7 +85,8 @@ selections store their PGN so presets survive dataset changes.
 
 - `lib/src/drill_catalog.dart`: dataset parsing and labels.
 - `lib/src/drill_session.dart`: selections, rules state, rating estimate and storage.
-- `lib/src/drill_analysis.dart`: Stockfish report and Maia rating scoring.
+- `lib/src/drill_analysis.dart`: Stockfish report, Maia rating scoring and the
+  background analysis service.
 - `lib/src/drill_setup.dart`: setup, presets and history screens.
 - `lib/src/drill_play.dart`: drill play, report and session summary screens.
 
@@ -84,7 +95,7 @@ Data provenance is recorded in [third-party notices](../THIRD_PARTY_NOTICES.md).
 ## Fork test builds
 
 `.github/workflows/test-apk.yml` (fork-only, not for upstream) builds a signed
-APK on every push to `feature/drills` or on demand. With
+APK on every push to `main` or a `feature/…` branch, or on demand. With
 `MOBILE_MAIA_TEST_APP_SUFFIX=.drills` the app installs as
 `com.dash1971.maia_chess.drills`, labelled "Maia Drills", beside the official
 app and with separate storage. Unset, the build is unchanged. It needs the

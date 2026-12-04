@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "Без фланговых пешек",
   "drillPawnsBalanced": "Равное число пешек",
   "drillPawnsMajority": "Пешечное большинство",
-  "drillPawnsMinority": "Пешечное меньшинство"
+  "drillPawnsMinority": "Пешечное меньшинство",
+  "drillRoundProgress": "Круг {round} · Тренировка {current} из {total}",
+  "drillAnalysisPending": "Анализ ожидает…",
+  "drillNoSavedMoves": "Ходы этой тренировки не сохранены."
 }

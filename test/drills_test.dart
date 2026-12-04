@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:chess/chess.dart' as chess;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maia_chess/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _openings = '''
 [
@@ -334,6 +335,176 @@ void main() {
       expect(drillRatingEstimateRatings.first, maiaMinimumRating);
       expect(drillRatingEstimateRatings.last, maiaMaximumRating);
       expect(drillRatingEstimateRatings, hasLength(21));
+    });
+  });
+
+  group('history records', () {
+    DrillRecord record({String id = 'drill-1', List<String>? uci}) {
+      final moves = uci ?? const ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4'];
+      final replay = chess.Chess();
+      final san = <String>[];
+      for (final move in moves) {
+        final legal = replay
+            .moves({'asObjects': true})
+            .cast<chess.Move>()
+            .firstWhere((candidate) => MaiaEncoding.uci(candidate) == move);
+        san.add(replay.move_to_san(legal));
+        replay.move(legal);
+      }
+      return DrillRecord(
+        id: id,
+        title: 'Italian Game',
+        completedAt: DateTime.utc(2026, 12, 4),
+        elo: 1500,
+        playerIsWhite: true,
+        startFen: chess.Chess.DEFAULT_POSITION,
+        uciMoves: moves,
+        sanMoves: san,
+        startPly: 2,
+        playerMoves: 2,
+        endReason: DrillEndReason.target,
+      );
+    }
+
+    DrillReport reportFor(DrillRecord record) => DrillReport(
+      positions: record.positions.sublist(record.startPly),
+      uciMoves: record.uciMoves.sublist(record.startPly),
+      sanMoves: record.sanMoves.sublist(record.startPly),
+      playerIsWhite: record.playerIsWhite,
+      scores: [
+        for (var i = record.startPly; i < record.positions.length; i++)
+          StockfishReview(20 - i, 'a2a3', mate: i == 4 ? 3 : null),
+      ],
+      classifications: const [
+        ClassifiedMove(
+          ply: 3,
+          classification: MoveClassification.mistake,
+          moverIsWhite: true,
+        ),
+      ],
+    );
+
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      DrillAnalysisService.instance.resetForTest();
+    });
+
+    tearDown(DrillAnalysisService.instance.resetForTest);
+
+    test('replays moves and tracks what analysis is missing', () {
+      final saved = record();
+      expect(saved.hasMoves, isTrue);
+      expect(saved.positions, hasLength(6));
+      expect(saved.analyzed, isFalse);
+      expect(saved.complete, isFalse);
+      final analyzed = saved.withAnalysis(reportFor(saved));
+      expect(analyzed.analyzed, isTrue);
+      expect(analyzed.report!.positions, hasLength(4));
+      expect(analyzed.accuracy, isNotNull);
+      expect(analyzed.complete, isFalse);
+      final rated = analyzed.withRating(null);
+      expect(rated.ratingAttempted, isTrue);
+      expect(rated.estimatedRating, isNull);
+      expect(rated.complete, isTrue);
+    });
+
+    test('round trips through JSON with report and rating', () {
+      final saved = record()
+          .withAnalysis(reportFor(record()))
+          .withRating(
+            const DrillRatingEstimate(
+              rating: 1300,
+              meanLogLikelihood: {1200: -1.5, 1300: -1.1},
+              sampleSize: 2,
+            ),
+          );
+      final decoded = DrillRecord.fromJson(
+        jsonDecode(jsonEncode(saved.toJson())),
+      )!;
+      expect(decoded.id, saved.id);
+      expect(decoded.sanMoves, saved.sanMoves);
+      expect(decoded.endReason, DrillEndReason.target);
+      expect(decoded.scores!.map((score) => score.mate), [null, null, 3, null]);
+      expect(decoded.classifications!.single.classification,
+          MoveClassification.mistake);
+      expect(decoded.classifications!.single.moverIsWhite, isTrue);
+      expect(decoded.estimatedRating, 1300);
+      expect(decoded.ratingLikelihoods, {1200: -1.5, 1300: -1.1});
+      expect(decoded.accuracy, saved.accuracy);
+      expect(decoded.complete, isTrue);
+    });
+
+    test('reads version 1 summaries without moves', () {
+      final legacy = DrillRecord.fromJson({
+        'title': 'Rook endgames',
+        'completedAt': '2026-12-02T10:00:00Z',
+        'playerMoves': 7,
+        'elo': 1100,
+        'accuracy': 81.5,
+        'estimatedRating': 1200,
+      })!;
+      expect(legacy.hasMoves, isFalse);
+      expect(legacy.complete, isTrue);
+      expect(legacy.accuracy, 81.5);
+      expect(legacy.estimatedRating, 1200);
+      expect(DrillRecord.fromJson({'version': 2, 'id': 3}), isNull);
+    });
+
+    test('concurrent saves and updates are all kept', () async {
+      final first = record(id: 'a');
+      final second = record(id: 'b');
+      await Future.wait([
+        DrillStore.saveRecord(first),
+        DrillStore.saveRecord(second),
+        DrillStore.updateRecord(
+          'a',
+          (stored) => stored.withAnalysis(reportFor(stored)),
+        ),
+      ]);
+      final history = await DrillStore.readHistory();
+      expect(history.map((item) => item.id), ['b', 'a']);
+      expect(history.last.analyzed, isTrue);
+    });
+
+    test('saving again after more moves replaces the entry and its analysis',
+        () async {
+      final short = record(id: 'x');
+      await DrillStore.saveRecord(short.withAnalysis(reportFor(short)));
+      // Same moves saved again keeps the stored analysis.
+      await DrillStore.saveRecord(short);
+      expect((await DrillStore.readHistory()).single.analyzed, isTrue);
+      final longer = record(
+        id: 'x',
+        uci: const ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'f8c5', 'c2c3'],
+      );
+      await DrillStore.saveRecord(longer);
+      final history = await DrillStore.readHistory();
+      expect(history, hasLength(1));
+      expect(history.single.uciMoves, hasLength(7));
+      expect(history.single.analyzed, isFalse);
+    });
+
+    test('background analysis stores the report and rating', () async {
+      final saved = record(id: 'background');
+      await DrillStore.saveRecord(saved);
+      final service = DrillAnalysisService.instance
+        ..analyzerFactory = (quality, useMoveHistory) => DrillAnalyzer(
+          evaluator: (fen) async => const StockfishReview(15, 'a2a3'),
+          maiaPolicyEvaluator: (positions, elo) async =>
+              List<double>.filled(4352, elo / 1000),
+        );
+      service.enqueue(saved);
+      for (var i = 0; i < 200 && service.record(saved.id)?.complete != true; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(service.record(saved.id)!.complete, isTrue);
+      expect(service.progress(saved.id), isNull);
+      final stored = (await DrillStore.readHistory()).single;
+      expect(stored.analyzed, isTrue);
+      expect(stored.ratingAttempted, isTrue);
+      expect(stored.estimatedRating, isNotNull);
+      expect(stored.ratingLikelihoods, hasLength(21));
     });
   });
 }

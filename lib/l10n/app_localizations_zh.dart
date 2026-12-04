@@ -1858,4 +1858,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => '少兵';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return '第 $round 轮 · 训练 $current/$total';
+  }
+
+  @override
+  String get drillAnalysisPending => '等待分析…';
+
+  @override
+  String get drillNoSavedMoves => '此训练未保存着法。';
 }

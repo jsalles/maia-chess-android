@@ -1880,4 +1880,15 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => 'ポーンの数的劣位';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return '$round周目・ドリル $current/$total';
+  }
+
+  @override
+  String get drillAnalysisPending => '解析待ち…';
+
+  @override
+  String get drillNoSavedMoves => 'このドリルの指し手は保存されていません。';
 }

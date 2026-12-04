@@ -60,32 +60,28 @@ InlineSpan drillMoveText(
   return TextSpan(children: spans);
 }
 
-class _DrillResult {
-  _DrillResult(this.game);
-
-  final DrillGame game;
-
-  /// Localized while the page is mounted; history is written later.
-  String? title;
-  DrillReport? report;
-  DrillRatingEstimate? rating;
-  bool recorded = false;
-}
-
 class DrillSessionPage extends StatefulWidget {
   const DrillSessionPage({
-    required this.instances,
+    required this.selections,
     required this.catalog,
+    this.firstRound,
     this.maiaEvaluator,
+    this.random,
     super.key,
   });
 
-  final List<DrillInstance> instances;
+  /// The drills to loop through. Each round re-resolves random sides and
+  /// samples new endgame positions.
+  final List<DrillSelection> selections;
   final DrillCatalog catalog;
+
+  /// The first round, when the caller already expanded it.
+  final List<DrillInstance>? firstRound;
 
   /// Tests inject Maia logits instead of the native engine.
   final Future<List<double>?> Function(List<String> positions, int elo)?
   maiaEvaluator;
+  final Random? random;
 
   @override
   State<DrillSessionPage> createState() => _DrillSessionPageState();
@@ -93,9 +89,13 @@ class DrillSessionPage extends StatefulWidget {
 
 class _DrillSessionPageState extends State<DrillSessionPage> {
   final MaiaInferenceScope _scope = MaiaInferenceScope();
-  final List<_DrillResult?> _results = [];
+
+  /// Drills saved during this session, in the order they first finished.
+  final List<String> _savedIds = [];
   late final cg.ChessboardController _board;
+  late List<DrillInstance> _round;
   late DrillGame _game;
+  int _roundNumber = 1;
   int _index = 0;
   int _generation = 0;
   bool _thinking = false;
@@ -108,14 +108,12 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
   bool _useMoveHistory = false;
   bool _sounds = false;
   bool _haptics = true;
-  GameAnalysisQuality _quality = GameAnalysisQuality.fast;
 
   @override
   void initState() {
     super.initState();
-    _results.addAll(List.filled(widget.instances.length, null));
-    _game = DrillGame(widget.instances.first);
-    _results[0] = _DrillResult(_game);
+    _round = widget.firstRound ?? _expandRound();
+    _game = DrillGame(_round.first);
     _board = cg.ChessboardController(game: _boardData());
     _settingsLoaded = _loadSettings();
     // Maia may open the drill; its first setState must follow initState.
@@ -128,11 +126,15 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
   void dispose() {
     _generation++;
     _scope.invalidate();
-    _recordCurrent();
     _board.dispose();
     super.dispose();
   }
 
+  List<DrillInstance> _expandRound() => expandDrillSelections(
+    widget.selections,
+    widget.catalog,
+    random: widget.random,
+  );
   Future<void> _loadSettings() async {
     try {
       final preferences = await SharedPreferences.getInstance();
@@ -160,10 +162,6 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
       _useMoveHistory = flag('maiaUseMoveHistoryV1', false);
       _sounds = flag(gameSoundsPreferenceKey, false);
       _haptics = flag(gameHapticsPreferenceKey, true);
-      final quality = preferences.get(gameAnalysisQualityPreferenceKey);
-      _quality = GameAnalysisQuality.fromStoredName(
-        quality is String ? quality : null,
-      );
     } catch (error, stackTrace) {
       unawaited(AppDiagnostics.record('drill-settings', error, stackTrace));
     }
@@ -242,6 +240,8 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
       _maiaFailed = false;
     });
     _syncBoard(animate: false);
+    // Background drill analysis pauses while Maia chooses a reply.
+    DrillAnalysisService.instance.gameplayStarted();
     try {
       await _settingsLoaded;
       if (!mounted || generation != _generation) return;
@@ -296,29 +296,41 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
         _maiaFailed = true;
       });
       _syncBoard(animate: false);
+    } finally {
+      DrillAnalysisService.instance.gameplayFinished();
     }
   }
 
+
   void _onFinished() {
     _emit(GameFeedbackEvent.gameEnd);
-    final result = _results[_index];
-    if (result != null) {
-      result.title = _historyTitle(result.game.instance);
-      result.report = null;
-      result.rating = null;
-    }
+    _save(_game);
     if (mounted) setState(() {});
     _syncBoard(animate: false);
   }
 
+  /// Saves a finished drill to history straight away, then queues its
+  /// analysis. Saving again after Keep playing replaces the same entry.
+  void _save(DrillGame game) {
+    if (game.playerMoves == 0) return;
+    final record = game.toRecord(title: _historyTitle(game.instance));
+    if (!_savedIds.contains(record.id)) _savedIds.add(record.id);
+    unawaited(
+      DrillStore.saveRecord(record).catchError(
+        (Object error, StackTrace stackTrace) =>
+            AppDiagnostics.record('drill-history-write', error, stackTrace),
+      ),
+    );
+    // Queued after the save so its results always find the stored entry.
+    DrillAnalysisService.instance.enqueue(record);
+  }
+
   void _startDrill(int index) {
-    _recordCurrent();
     _generation++;
     _scope.invalidate();
     setState(() {
       _index = index;
-      _game = DrillGame(widget.instances[index]);
-      _results[index] = _DrillResult(_game);
+      _game = DrillGame(_round[index]);
       _thinking = false;
       _maiaFailed = false;
     });
@@ -326,12 +338,7 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
     unawaited(_maiaMove());
   }
 
-  void _restart() {
-    final previous = _results[_index];
-    // An unfinished attempt is not history.
-    if (previous != null && !previous.game.finished) previous.recorded = true;
-    _startDrill(_index);
-  }
+  void _restart() => _startDrill(_index);
 
   void _endDrill() {
     if (_game.finished) return;
@@ -346,11 +353,6 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
     final extension =
         _game.instance.selection.targetMoves ?? drillDefaultTargetMoves;
     if (!_game.extend(extension)) return;
-    final result = _results[_index];
-    if (result != null) {
-      result.report = null;
-      result.rating = null;
-    }
     setState(() {});
     _syncBoard(animate: false);
     unawaited(_maiaMove());
@@ -362,82 +364,39 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
     return subtitle == null || subtitle.isEmpty ? title : '$title · $subtitle';
   }
 
-  void _recordCurrent() {
-    final result = _results[_index];
-    if (result == null || result.recorded || !result.game.finished) return;
-    final game = result.game;
-    final title = result.title;
-    result.recorded = true;
-    // Never reads the BuildContext: this also runs from dispose().
-    if (game.playerMoves == 0 || title == null) return;
-    unawaited(
-      DrillStore.addHistory(
-        DrillHistoryEntry(
-          title: title,
-          completedAt: DateTime.now(),
-          playerMoves: game.playerMoves,
-          elo: game.instance.selection.elo,
-          accuracy: result.report?.accuracy,
-          estimatedRating: result.rating?.rating,
-        ),
-      ).catchError(
-        (Object error, StackTrace stackTrace) =>
-            AppDiagnostics.record('drill-history-write', error, stackTrace),
-      ),
-    );
-  }
-
   Future<void> _openReport() async {
-    final result = _results[_index];
-    if (result == null) return;
-    await _settingsLoaded;
-    if (!mounted) return;
+    final game = _game;
+    final record =
+        DrillAnalysisService.instance.record(game.id) ??
+        game.toRecord(title: _historyTitle(game.instance));
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => DrillReportPage(
-          game: result.game,
-          title: drillTitle(
-            context,
-            result.game.instance.selection,
-            widget.catalog,
-          ),
-          subtitle: drillInstanceSubtitle(context, result.game.instance),
-          quality: _quality,
-          useMoveHistory: _useMoveHistory,
-          initialReport: result.report,
-          initialRating: result.rating,
-          onReport: (report) => result.report = report,
-          onRating: (rating) => result.rating = rating,
-        ),
-      ),
+      MaterialPageRoute<void>(builder: (_) => DrillReportPage(record: record)),
     );
   }
 
+  /// Next drill in the round; after the last one, a new round starts.
   void _next() {
-    if (_index + 1 < widget.instances.length) {
+    if (_index + 1 < _round.length) {
       _startDrill(_index + 1);
       return;
     }
-    _recordCurrent();
-    final completed = [
-      for (final result in _results)
-        if (result != null && result.game.finished) result,
-    ];
+    final next = _expandRound();
+    if (next.isEmpty) {
+      _finish();
+      return;
+    }
+    _round = next;
+    _roundNumber++;
+    _startDrill(0);
+  }
+
+  void _finish() {
+    _generation++;
+    _scope.invalidate();
     unawaited(
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => DrillSummaryPage(
-            entries: [
-              for (final result in completed)
-                (
-                  title:
-                      result.title ?? _historyTitle(result.game.instance),
-                  playerMoves: result.game.playerMoves,
-                  accuracy: result.report?.accuracy,
-                  rating: result.rating?.rating,
-                ),
-            ],
-          ),
+          builder: (_) => DrillSummaryPage(recordIds: List.of(_savedIds)),
         ),
       ),
     );
@@ -544,62 +503,69 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
     );
   }
 
-  Widget _completionCard() {
-    final last = _index + 1 >= widget.instances.length;
-    return Card(
-      key: const ValueKey('drill-complete'),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l10n(context).drillComplete,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (_game.endReason == DrillEndReason.target)
-                  OutlinedButton.icon(
-                    key: const ValueKey('drill-keep-playing'),
-                    onPressed: _keepPlaying,
-                    icon: const Icon(Icons.add),
-                    label: Text(l10n(context).drillKeepPlaying),
-                  ),
-                if (_game.playerMoves > 0)
-                  OutlinedButton.icon(
-                    key: const ValueKey('drill-view-report'),
-                    onPressed: _openReport,
-                    icon: const Icon(Icons.insights_outlined),
-                    label: Text(l10n(context).drillViewReport),
-                  ),
-                FilledButton.icon(
-                  key: const ValueKey('drill-next'),
-                  onPressed: _next,
-                  icon: Icon(last ? Icons.flag_outlined : Icons.skip_next),
-                  label: Text(
-                    last ? l10n(context).drillFinish : l10n(context).drillNext,
-                  ),
+  Widget _completionCard() => Card(
+    key: const ValueKey('drill-complete'),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n(context).drillComplete,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (_game.endReason == DrillEndReason.target)
+                OutlinedButton.icon(
+                  key: const ValueKey('drill-keep-playing'),
+                  onPressed: _keepPlaying,
+                  icon: const Icon(Icons.add),
+                  label: Text(l10n(context).drillKeepPlaying),
                 ),
-              ],
-            ),
-          ],
-        ),
+              if (_game.playerMoves > 0)
+                OutlinedButton.icon(
+                  key: const ValueKey('drill-view-report'),
+                  onPressed: _openReport,
+                  icon: const Icon(Icons.insights_outlined),
+                  label: Text(l10n(context).drillViewReport),
+                ),
+              FilledButton.icon(
+                key: const ValueKey('drill-next'),
+                onPressed: _next,
+                icon: const Icon(Icons.skip_next),
+                label: Text(l10n(context).drillNext),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('drill-finish'),
+                onPressed: _finish,
+                icon: const Icon(Icons.flag_outlined),
+                label: Text(l10n(context).drillFinish),
+              ),
+            ],
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        l10n(context).drillProgress(
-          displayNumber(context, _index + 1),
-          displayNumber(context, widget.instances.length),
-        ),
+        _roundNumber == 1
+            ? l10n(context).drillProgress(
+                displayNumber(context, _index + 1),
+                displayNumber(context, _round.length),
+              )
+            : l10n(context).drillRoundProgress(
+                displayNumber(context, _roundNumber),
+                displayNumber(context, _index + 1),
+                displayNumber(context, _round.length),
+              ),
       ),
       actions: [
         IconButton(
@@ -665,148 +631,59 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
 }
 
 class DrillReportPage extends StatefulWidget {
-  const DrillReportPage({
-    required this.game,
-    required this.title,
-    required this.quality,
-    required this.useMoveHistory,
-    this.subtitle,
-    this.initialReport,
-    this.initialRating,
-    this.onReport,
-    this.onRating,
-    this.analyzer,
-    super.key,
-  });
+  const DrillReportPage({required this.record, super.key});
 
-  final DrillGame game;
-  final String title;
-  final String? subtitle;
-  final GameAnalysisQuality quality;
-  final bool useMoveHistory;
-  final DrillReport? initialReport;
-  final DrillRatingEstimate? initialRating;
-  final ValueChanged<DrillReport>? onReport;
-  final ValueChanged<DrillRatingEstimate?>? onRating;
-
-  /// Tests inject engines through a prepared analyzer.
-  final DrillAnalyzer? analyzer;
+  /// The drill as saved; newer analysis results come from
+  /// [DrillAnalysisService].
+  final DrillRecord record;
 
   @override
   State<DrillReportPage> createState() => _DrillReportPageState();
 }
 
 class _DrillReportPageState extends State<DrillReportPage> {
-  late DrillAnalyzer _analyzer = _createAnalyzer();
-  late DrillReport? _report = widget.initialReport;
-  late DrillRatingEstimate? _rating = widget.initialRating;
-  late bool _ratingDone = widget.initialRating != null;
-  bool _failed = false;
-  int _completed = 0;
-  int _total = 0;
-  int _ratingCompleted = 0;
-  int _ratingTotal = 0;
-  int _selectedPly = 0;
-
-  DrillAnalyzer _createAnalyzer() =>
-      widget.analyzer ??
-      DrillAnalyzer(
-        quality: widget.quality,
-        useMoveHistory: widget.useMoveHistory,
-      );
+  final DrillAnalysisService _service = DrillAnalysisService.instance;
+  int? _selectedPly;
 
   @override
   void initState() {
     super.initState();
-    if (_report == null) {
-      _total = widget.game.positions.length - widget.game.startPly;
+    _service.addListener(_changed);
+    // Queued after the first frame: enqueue notifies listeners, which must
+    // not rebuild widgets while this route is being built. Analysis keeps
+    // running in the background after this page closes.
+    if (!widget.record.complete) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_analyze());
+        if (mounted) _service.enqueue(widget.record, urgent: true);
       });
-    } else {
-      _selectedPly = _report!.scores.length - 1;
-      if (!_ratingDone) unawaited(_estimateRating());
     }
   }
 
   @override
   void dispose() {
-    _analyzer.cancel();
+    _service.removeListener(_changed);
     super.dispose();
   }
 
-  Future<void> _analyze() async {
-    setState(() {
-      _failed = false;
-      _completed = 0;
-      _total = widget.game.positions.length - widget.game.startPly;
-    });
-    try {
-      final report = await _analyzer.analyze(
-        widget.game,
-        onProgress: (completed, total) {
-          if (mounted) {
-            setState(() {
-              _completed = completed;
-              _total = total;
-            });
-          }
-        },
-      );
-      if (!mounted || report == null) return;
-      widget.onReport?.call(report);
-      setState(() {
-        _report = report;
-        _selectedPly = report.scores.length - 1;
-      });
-      if (!_ratingDone) await _estimateRating();
-    } on AnalysisCancelled {
-      // Leaving the page cancels analysis.
-    } on MoveClassificationCancelled {
-      // Leaving the page cancels classification.
-    } catch (error, stackTrace) {
-      unawaited(AppDiagnostics.record('drill-analysis', error, stackTrace));
-      if (mounted) setState(() => _failed = true);
-    }
+  void _changed() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _estimateRating() async {
-    try {
-      final rating = await _analyzer.estimateRating(
-        widget.game,
-        onProgress: (completed, total) {
-          if (mounted) {
-            setState(() {
-              _ratingCompleted = completed;
-              _ratingTotal = total;
-            });
-          }
-        },
-      );
-      if (!mounted) return;
-      widget.onRating?.call(rating);
-      setState(() {
-        _rating = rating;
-        _ratingDone = true;
-      });
-    } catch (error, stackTrace) {
-      unawaited(AppDiagnostics.record('drill-rating', error, stackTrace));
-      if (mounted) setState(() => _ratingDone = true);
-    }
+  DrillRecord get _record {
+    final latest = _service.record(widget.record.id);
+    return latest != null && latest.sameMoves(widget.record)
+        ? latest
+        : widget.record;
   }
 
-  void _retry() {
-    _analyzer.cancel();
-    _analyzer = _createAnalyzer();
-    unawaited(_analyze());
-  }
+  void _retry() => _service.enqueue(_record, urgent: true);
 
   Future<void> _openAnalysisBoard() async {
-    final elo = widget.game.instance.selection.elo;
+    final record = _record;
     final AnalysisSession session;
     try {
       session = AnalysisSession.fromPgn(
-        widget.game.pgn(event: 'Mobile Maia drill', elo: elo),
+        record.pgn(event: 'Mobile Maia drill'),
       );
       await ActiveSessionStore.startNew();
     } catch (error, stackTrace) {
@@ -819,15 +696,21 @@ class _DrillReportPageState extends State<DrillReportPage> {
       return;
     }
     if (!mounted) return;
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final quality = preferences.get(gameAnalysisQualityPreferenceKey);
+    final history = preferences.get('maiaUseMoveHistoryV1');
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AnalysisBoardPage(
           initialSession: session,
-          maiaElo: elo,
-          useMoveHistory: widget.useMoveHistory,
-          gameAnalysisQuality: widget.quality,
+          maiaElo: record.elo,
+          useMoveHistory: history is bool && history,
+          gameAnalysisQuality: GameAnalysisQuality.fromStoredName(
+            quality is String ? quality : null,
+          ),
           initialCurrentFen: session.positions.last,
-          initialFlipped: !widget.game.instance.playerIsWhite,
+          initialFlipped: !record.playerIsWhite,
         ),
       ),
     );
@@ -909,28 +792,47 @@ class _DrillReportPageState extends State<DrillReportPage> {
     );
   }
 
-  Widget _ratingCard() {
+  Widget _ratingCard(DrillRecord record, DrillAnalysisProgress? progress) {
     final theme = Theme.of(context);
-    final rating = _rating;
+    final rating = record.rating;
+    final rated = progress?.phase == DrillAnalysisPhase.rating;
+    final ratingCompleted = rated ? progress!.completed : 0;
+    final ratingTotal = rated ? progress!.total : 0;
     Widget body;
-    if (!_ratingDone) {
+    if (!record.ratingAttempted &&
+        progress?.phase == DrillAnalysisPhase.failed) {
+      body = Row(
+        children: [
+          Expanded(child: Text(l10n(context).drillRatingUnavailable)),
+          TextButton(onPressed: _retry, child: Text(l10n(context).retry)),
+        ],
+      );
+    } else if (!record.ratingAttempted) {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             l10n(context).drillEstimatingRating(
-              displayNumber(context, _ratingCompleted),
-              displayNumber(context, _ratingTotal),
+              displayNumber(context, ratingCompleted),
+              displayNumber(context, ratingTotal),
             ),
           ),
           const SizedBox(height: 8),
           LinearProgressIndicator(
-            value: _ratingTotal == 0 ? null : _ratingCompleted / _ratingTotal,
+            value: ratingTotal == 0 ? null : ratingCompleted / ratingTotal,
           ),
         ],
       );
-    } else if (rating == null) {
-      body = Text(l10n(context).drillRatingUnavailable);
+    } else if (rating == null || rating.meanLogLikelihood.isEmpty) {
+      body = rating == null
+          ? Text(l10n(context).drillRatingUnavailable)
+          : Text(
+              l10n(
+                context,
+              ).drillEstimatedRatingValue(displayNumber(context, rating.rating)),
+              key: const ValueKey('drill-estimated-rating'),
+              style: theme.textTheme.titleMedium,
+            );
     } else {
       final values = rating.meanLogLikelihood;
       final lowest = values.values.reduce(min);
@@ -1016,7 +918,10 @@ class _DrillReportPageState extends State<DrillReportPage> {
   }
 
   Widget _positionCard(DrillReport report) {
-    final ply = _selectedPly.clamp(0, report.positions.length - 1);
+    final ply = (_selectedPly ?? report.positions.length - 1).clamp(
+      0,
+      report.positions.length - 1,
+    );
     final classification = report.classifications
         .where((move) => move.ply == ply)
         .firstOrNull;
@@ -1138,19 +1043,60 @@ class _DrillReportPageState extends State<DrillReportPage> {
     );
   }
 
+
+  Widget _progressCard(DrillAnalysisProgress? progress) {
+    final failed = progress?.phase == DrillAnalysisPhase.failed;
+    final running = progress?.phase == DrillAnalysisPhase.stockfish;
+    final total = progress?.total ?? 0;
+    final completed = progress?.completed ?? 0;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: failed
+            ? Row(
+                children: [
+                  Expanded(child: Text(l10n(context).analysisFailed)),
+                  TextButton(
+                    key: const ValueKey('drill-analysis-retry'),
+                    onPressed: _retry,
+                    child: Text(l10n(context).retry),
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    running && total > 0
+                        ? l10n(context).analysisProgress(completed, total)
+                        : l10n(context).drillAnalysisPending,
+                  ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: running && total > 0 ? completed / total : null,
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final report = _report;
+    final record = _record;
+    final report = record.report;
+    final progress = _service.progress(record.id);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n(context).drillReport),
         actions: [
-          IconButton(
-            key: const ValueKey('drill-report-analysis-board'),
-            tooltip: l10n(context).analysisBoard,
-            onPressed: _openAnalysisBoard,
-            icon: const Icon(Icons.analytics_outlined),
-          ),
+          if (record.hasMoves)
+            IconButton(
+              key: const ValueKey('drill-report-analysis-board'),
+              tooltip: l10n(context).analysisBoard,
+              onPressed: _openAnalysisBoard,
+              icon: const Icon(Icons.analytics_outlined),
+            ),
         ],
       ),
       body: SafeArea(
@@ -1160,48 +1106,44 @@ class _DrillReportPageState extends State<DrillReportPage> {
             child: ListView(
               padding: const EdgeInsets.all(12),
               children: [
-                Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
-                if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
-                  Text(widget.subtitle!),
+                Text(record.title, style: Theme.of(context).textTheme.titleLarge),
+                Text(
+                  drillRecordSummary(context, record),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 8),
-                if (report == null && !_failed)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(l10n(context).analysisProgress(_completed, _total)),
-                          const SizedBox(height: 8),
-                          LinearProgressIndicator(
-                            value: _total == 0 ? null : _completed / _total,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (_failed)
+                if (!record.hasMoves)
                   Card(
                     child: ListTile(
-                      title: Text(l10n(context).analysisFailed),
-                      trailing: TextButton(
-                        onPressed: _retry,
-                        child: Text(l10n(context).retry),
+                      title: Text(l10n(context).drillNoSavedMoves),
+                      subtitle: Text(
+                        [
+                          if (record.accuracy case final accuracy?)
+                            '${l10n(context).accuracy}: ${displayNumber(context, accuracy, decimalDigits: 1)}%',
+                          if (record.estimatedRating case final rating?)
+                            l10n(context).drillEstimatedRatingShort(
+                              displayNumber(context, rating),
+                            ),
+                        ].join(' · '),
                       ),
                     ),
-                  ),
-                if (report != null) ...[
+                  )
+                else if (report == null)
+                  _progressCard(progress)
+                else ...[
                   _summaryCard(report),
-                  _ratingCard(),
+                  _ratingCard(record, progress),
                   _positionCard(report),
                   _keyMoments(report),
                 ],
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _openAnalysisBoard,
-                  icon: const Icon(Icons.analytics_outlined),
-                  label: Text(l10n(context).analysisBoard),
-                ),
+                if (record.hasMoves) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _openAnalysisBoard,
+                    icon: const Icon(Icons.analytics_outlined),
+                    label: Text(l10n(context).analysisBoard),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1211,23 +1153,144 @@ class _DrillReportPageState extends State<DrillReportPage> {
   }
 }
 
-typedef DrillSummaryEntry = ({
-  String title,
-  int playerMoves,
-  double? accuracy,
-  int? rating,
-});
+/// One line of drill moves after the preset line, with move numbers.
+String drillMoveList(DrillRecord record) {
+  final positions = record.positions;
+  final buffer = StringBuffer();
+  for (var ply = record.startPly; ply < record.sanMoves.length; ply++) {
+    final fields = positions[ply].split(' ');
+    final white = fields[1] == 'w';
+    final number = fields.length == 6 ? fields[5] : '';
+    if (white) {
+      buffer.write('$number. ');
+    } else if (ply == record.startPly) {
+      buffer.write('$number... ');
+    }
+    buffer.write('${record.sanMoves[ply]} ');
+  }
+  return buffer.toString().trim();
+}
 
-class DrillSummaryPage extends StatelessWidget {
-  const DrillSummaryPage({required this.entries, super.key});
+String drillRecordSummary(BuildContext context, DrillRecord record) {
+  final local = record.completedAt.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final date =
+      '${local.year}/${two(local.month)}/${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
+  return [
+    date,
+    'Maia ${displayNumber(context, record.elo)}',
+    l10n(context).drillMovesCompact(displayNumber(context, record.playerMoves)),
+  ].join(' · ');
+}
 
-  final List<DrillSummaryEntry> entries;
+/// History and session-summary row: moves, accuracy and rating estimate.
+class DrillRecordTile extends StatelessWidget {
+  const DrillRecordTile({
+    required this.record,
+    this.progress,
+    this.onTap,
+    super.key,
+  });
+
+  final DrillRecord record;
+  final DrillAnalysisProgress? progress;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accuracy = record.accuracy;
+    final rating = record.estimatedRating;
+    final pending =
+        record.hasMoves &&
+        !record.complete &&
+        progress?.phase != DrillAnalysisPhase.failed;
+    final moves = record.hasMoves ? drillMoveList(record) : '';
+    return ListTile(
+      onTap: onTap,
+      isThreeLine: moves.isNotEmpty,
+      title: Text(record.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(drillRecordSummary(context, record)),
+          if (moves.isNotEmpty)
+            Text(
+              moves,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+        ],
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (accuracy != null)
+            Text(
+              '${displayNumber(context, accuracy.clamp(0, 100), decimalDigits: 1)}%',
+              style: theme.textTheme.titleSmall,
+            ),
+          if (rating != null)
+            Text(
+              'Maia ${displayNumber(context, rating)}',
+              style: theme.textTheme.labelSmall,
+            ),
+          if (pending && (accuracy == null || rating == null))
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens a drill's report, which also leads to the Analysis Board.
+Future<void> openDrillReport(BuildContext context, DrillRecord record) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => DrillReportPage(record: record)),
+    );
+
+class DrillSummaryPage extends StatefulWidget {
+  const DrillSummaryPage({required this.recordIds, super.key});
+
+  final List<String> recordIds;
+
+  @override
+  State<DrillSummaryPage> createState() => _DrillSummaryPageState();
+}
+
+class _DrillSummaryPageState extends State<DrillSummaryPage> {
+  final DrillAnalysisService _service = DrillAnalysisService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _service.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _service.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final records = [
+      for (final id in widget.recordIds) ?_service.record(id),
+    ];
     final accuracies = [
-      for (final entry in entries)
-        if (entry.accuracy != null) entry.accuracy!,
+      for (final record in records) ?record.accuracy,
     ];
     final average = accuracies.isEmpty
         ? null
@@ -1257,7 +1320,7 @@ class DrillSummaryPage extends StatelessWidget {
                 title: Text(
                   l10n(
                     context,
-                  ).drillCompletedCount(displayNumber(context, entries.length)),
+                  ).drillCompletedCount(displayNumber(context, records.length)),
                 ),
                 subtitle: average == null
                     ? null
@@ -1266,22 +1329,11 @@ class DrillSummaryPage extends StatelessWidget {
                       ),
               ),
             ),
-            for (final entry in entries)
-              ListTile(
-                title: Text(entry.title),
-                subtitle: Text(
-                  [
-                    l10n(
-                      context,
-                    ).drillMovesCompact(displayNumber(context, entry.playerMoves)),
-                    if (entry.accuracy != null)
-                      '${l10n(context).accuracy}: ${displayNumber(context, entry.accuracy!, decimalDigits: 1)}%',
-                    if (entry.rating != null)
-                      l10n(context).drillEstimatedRatingShort(
-                        displayNumber(context, entry.rating!),
-                      ),
-                  ].join(' · '),
-                ),
+            for (final record in records)
+              DrillRecordTile(
+                record: record,
+                progress: _service.progress(record.id),
+                onTap: () => openDrillReport(context, record),
               ),
           ],
         ),

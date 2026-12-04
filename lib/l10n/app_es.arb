@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "Sin peones en el flanco",
   "drillPawnsBalanced": "Peones iguales",
   "drillPawnsMajority": "Mayoría de peones",
-  "drillPawnsMinority": "Minoría de peones"
+  "drillPawnsMinority": "Minoría de peones",
+  "drillRoundProgress": "Ronda {round} · Ejercicio {current} de {total}",
+  "drillAnalysisPending": "Análisis pendiente…",
+  "drillNoSavedMoves": "No se guardaron las jugadas de este ejercicio."
 }

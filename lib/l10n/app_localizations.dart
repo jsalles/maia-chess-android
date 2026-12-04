@@ -3465,6 +3465,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pawn minority'**
   String get drillPawnsMinority;
+
+  /// Drill screen title after the selected drills have looped at least once.
+  ///
+  /// In en, this message translates to:
+  /// **'Round {round} · Drill {current} of {total}'**
+  String drillRoundProgress(String round, String current, String total);
+
+  /// Drill report and history: analysis has not started or is waiting for earlier drills.
+  ///
+  /// In en, this message translates to:
+  /// **'Analysis pending…'**
+  String get drillAnalysisPending;
+
+  /// Drill report for a history entry saved before drills kept their moves.
+  ///
+  /// In en, this message translates to:
+  /// **'Moves were not saved for this drill.'**
+  String get drillNoSavedMoves;
 }
 
 class _AppLocalizationsDelegate

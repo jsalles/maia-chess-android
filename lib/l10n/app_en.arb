@@ -2636,5 +2636,28 @@
   "drillPawnsMinority": "Pawn minority",
   "@drillPawnsMinority": {
     "description": "King and pawn endgame motif: the side to move has fewer pawns."
+  },
+  "drillRoundProgress": "Round {round} · Drill {current} of {total}",
+  "@drillRoundProgress": {
+    "description": "Drill screen title after the selected drills have looped at least once.",
+    "placeholders": {
+      "round": {
+        "type": "String"
+      },
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "drillAnalysisPending": "Analysis pending…",
+  "@drillAnalysisPending": {
+    "description": "Drill report and history: analysis has not started or is waiting for earlier drills."
+  },
+  "drillNoSavedMoves": "Moves were not saved for this drill.",
+  "@drillNoSavedMoves": {
+    "description": "Drill report for a history entry saved before drills kept their moves."
   }
 }

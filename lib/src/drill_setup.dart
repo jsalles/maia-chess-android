@@ -437,7 +437,11 @@ class _DrillsPageState extends State<DrillsPage> {
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => DrillSessionPage(instances: instances, catalog: catalog),
+        builder: (_) => DrillSessionPage(
+          selections: List.unmodifiable(_queue),
+          catalog: catalog,
+          firstRound: instances,
+        ),
       ),
     );
   }
@@ -1132,22 +1136,46 @@ class DrillHistoryPage extends StatefulWidget {
 }
 
 class _DrillHistoryPageState extends State<DrillHistoryPage> {
-  List<DrillHistoryEntry>? _entries;
+  final DrillAnalysisService _service = DrillAnalysisService.instance;
+  List<DrillRecord>? _records;
 
   @override
   void initState() {
     super.initState();
+    _service.addListener(_changed);
     unawaited(_load());
   }
 
+  @override
+  void dispose() {
+    _service.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _load() async {
+    List<DrillRecord> records;
     try {
-      final entries = await DrillStore.readHistory();
-      if (mounted) setState(() => _entries = entries);
+      records = await DrillStore.readHistory();
     } catch (error, stackTrace) {
       unawaited(AppDiagnostics.record('drill-history', error, stackTrace));
-      if (mounted) setState(() => _entries = const []);
+      records = const [];
     }
+    if (!mounted) return;
+    setState(() => _records = records);
+    // Finish analysis interrupted by closing the app, newest first.
+    for (final record in records) {
+      if (!record.complete) _service.enqueue(record);
+    }
+  }
+
+  /// Newer in-memory analysis than the copy read from storage.
+  DrillRecord _latest(DrillRecord stored) {
+    final live = _service.record(stored.id);
+    return live != null && live.sameMoves(stored) ? live : stored;
   }
 
   Future<void> _clear() async {
@@ -1156,17 +1184,17 @@ class _DrillHistoryPageState extends State<DrillHistoryPage> {
     } catch (error, stackTrace) {
       unawaited(AppDiagnostics.record('drill-history-clear', error, stackTrace));
     }
-    if (mounted) setState(() => _entries = const []);
+    if (mounted) setState(() => _records = const []);
   }
 
   @override
   Widget build(BuildContext context) {
-    final entries = _entries;
+    final records = _records;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n(context).drillHistory),
         actions: [
-          if (entries?.isNotEmpty == true)
+          if (records?.isNotEmpty == true)
             IconButton(
               tooltip: l10n(context).drillClearHistory,
               onPressed: _clear,
@@ -1175,9 +1203,9 @@ class _DrillHistoryPageState extends State<DrillHistoryPage> {
         ],
       ),
       body: SafeArea(
-        child: entries == null
+        child: records == null
             ? const Center(child: CircularProgressIndicator())
-            : entries.isEmpty
+            : records.isEmpty
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -1188,30 +1216,16 @@ class _DrillHistoryPageState extends State<DrillHistoryPage> {
                 ),
               )
             : ListView.separated(
-                itemCount: entries.length,
+                key: const ValueKey('drill-history-list'),
+                itemCount: records.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, index) {
-                  final entry = entries[index];
-                  final local = entry.completedAt.toLocal();
-                  final date =
-                      '${local.year}/${local.month.toString().padLeft(2, '0')}/${local.day.toString().padLeft(2, '0')}';
-                  return ListTile(
-                    title: Text(entry.title),
-                    subtitle: Text(
-                      [
-                        date,
-                        'Maia ${displayNumber(context, entry.elo)}',
-                        l10n(context).drillMovesCompact(
-                          displayNumber(context, entry.playerMoves),
-                        ),
-                        if (entry.accuracy != null)
-                          '${l10n(context).accuracy}: ${displayNumber(context, entry.accuracy!, decimalDigits: 1)}%',
-                        if (entry.estimatedRating != null)
-                          l10n(context).drillEstimatedRatingShort(
-                            displayNumber(context, entry.estimatedRating!),
-                          ),
-                      ].join(' · '),
-                    ),
+                  final record = _latest(records[index]);
+                  return DrillRecordTile(
+                    key: ValueKey('drill-history-${record.id}'),
+                    record: record,
+                    progress: _service.progress(record.id),
+                    onTap: () => openDrillReport(context, record),
                   );
                 },
               ),
