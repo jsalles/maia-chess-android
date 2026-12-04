@@ -2012,4 +2012,15 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => 'प्यादा अल्पसंख्या';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return 'राउंड $round · ड्रिल $current / $total';
+  }
+
+  @override
+  String get drillAnalysisPending => 'विश्लेषण बाकी है…';
+
+  @override
+  String get drillNoSavedMoves => 'इस ड्रिल की चालें सहेजी नहीं गईं।';
 }

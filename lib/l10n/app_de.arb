@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "Keine Flügelbauern",
   "drillPawnsBalanced": "Gleich viele Bauern",
   "drillPawnsMajority": "Bauernmehrheit",
-  "drillPawnsMinority": "Bauernminderheit"
+  "drillPawnsMinority": "Bauernminderheit",
+  "drillRoundProgress": "Runde {round} · Übung {current} von {total}",
+  "drillAnalysisPending": "Analyse ausstehend…",
+  "drillNoSavedMoves": "Die Züge dieser Übung wurden nicht gespeichert."
 }

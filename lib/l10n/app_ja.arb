@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "翼のポーンなし",
   "drillPawnsBalanced": "ポーン同数",
   "drillPawnsMajority": "ポーンの数的優位",
-  "drillPawnsMinority": "ポーンの数的劣位"
+  "drillPawnsMinority": "ポーンの数的劣位",
+  "drillRoundProgress": "{round}周目・ドリル {current}/{total}",
+  "drillAnalysisPending": "解析待ち…",
+  "drillNoSavedMoves": "このドリルの指し手は保存されていません。"
 }

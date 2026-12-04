@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "Pas de pions sur l’aile",
   "drillPawnsBalanced": "Pions égaux",
   "drillPawnsMajority": "Majorité de pions",
-  "drillPawnsMinority": "Minorité de pions"
+  "drillPawnsMinority": "Minorité de pions",
+  "drillRoundProgress": "Tour {round} · Exercice {current} sur {total}",
+  "drillAnalysisPending": "Analyse en attente…",
+  "drillNoSavedMoves": "Les coups de cet exercice n’ont pas été enregistrés."
 }

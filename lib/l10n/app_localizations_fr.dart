@@ -2022,4 +2022,16 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => 'Minorité de pions';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return 'Tour $round · Exercice $current sur $total';
+  }
+
+  @override
+  String get drillAnalysisPending => 'Analyse en attente…';
+
+  @override
+  String get drillNoSavedMoves =>
+      'Les coups de cet exercice n’ont pas été enregistrés.';
 }

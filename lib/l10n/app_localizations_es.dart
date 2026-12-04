@@ -2024,4 +2024,16 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => 'Minoría de peones';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return 'Ronda $round · Ejercicio $current de $total';
+  }
+
+  @override
+  String get drillAnalysisPending => 'Análisis pendiente…';
+
+  @override
+  String get drillNoSavedMoves =>
+      'No se guardaron las jugadas de este ejercicio.';
 }

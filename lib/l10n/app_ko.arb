@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "측면 폰 없음",
   "drillPawnsBalanced": "폰 수 동일",
   "drillPawnsMajority": "폰 우위",
-  "drillPawnsMinority": "폰 열세"
+  "drillPawnsMinority": "폰 열세",
+  "drillRoundProgress": "{round}회차 · 드릴 {current}/{total}",
+  "drillAnalysisPending": "분석 대기 중…",
+  "drillNoSavedMoves": "이 드릴의 수는 저장되지 않았습니다."
 }

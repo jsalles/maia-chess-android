@@ -2049,4 +2049,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => 'Пешечное меньшинство';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return 'Круг $round · Тренировка $current из $total';
+  }
+
+  @override
+  String get drillAnalysisPending => 'Анализ ожидает…';
+
+  @override
+  String get drillNoSavedMoves => 'Ходы этой тренировки не сохранены.';
 }

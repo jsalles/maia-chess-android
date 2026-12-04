@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "无侧翼兵",
   "drillPawnsBalanced": "兵数相等",
   "drillPawnsMajority": "多兵",
-  "drillPawnsMinority": "少兵"
+  "drillPawnsMinority": "少兵",
+  "drillRoundProgress": "第 {round} 轮 · 训练 {current}/{total}",
+  "drillAnalysisPending": "等待分析…",
+  "drillNoSavedMoves": "此训练未保存着法。"
 }

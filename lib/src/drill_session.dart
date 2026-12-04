@@ -3,7 +3,8 @@ part of '../main.dart';
 const drillQueuePreferenceKey = 'drillQueueV1';
 const drillPresetsPreferenceKey = 'drillPresetsV1';
 const drillDefaultsPreferenceKey = 'drillDefaultsV1';
-const drillHistoryPreferenceKey = 'drillHistoryV1';
+const drillHistoryPreferenceKey = 'drillHistoryV2';
+const _drillLegacyHistoryPreferenceKey = 'drillHistoryV1';
 const drillDefaultTargetMoves = 10;
 const drillMaximumTargetMoves = 20;
 const drillDefaultEndgamePositions = 5;
@@ -279,6 +280,9 @@ class DrillGame {
       targetMoves = instance.selection.targetMoves;
 
   final DrillInstance instance;
+
+  /// History identity; kept when the drill is extended and saved again.
+  final String id = drillRecordId();
   final chess.Chess _game;
   final List<String> positions;
   final List<String> uciMoves;
@@ -345,24 +349,60 @@ class DrillGame {
   void endManually() => endReason ??= DrillEndReason.manual;
 
   /// Mainline PGN from the drill's starting position, for the Analysis Board.
-  String pgn({required String event, required int elo}) {
-    final replay = chess.Chess.fromFEN(positions.first);
-    for (final san in sanMoves) {
-      if (!replay.move(san)) break;
-    }
-    final result = naturalGameResult(replay) ?? '*';
-    replay.set_header([
-      'Event',
-      event,
-      'White',
-      instance.playerIsWhite ? 'Player' : 'Maia $elo',
-      'Black',
-      instance.playerIsWhite ? 'Maia $elo' : 'Player',
-      'Result',
-      result,
-    ]);
-    return replay.pgn();
+  String pgn({required String event, required int elo}) => drillPgn(
+    startFen: positions.first,
+    sanMoves: sanMoves,
+    playerIsWhite: instance.playerIsWhite,
+    event: event,
+    elo: elo,
+  );
+
+  /// The history record for this drill as it stands now.
+  DrillRecord toRecord({required String title, DateTime? completedAt}) =>
+      DrillRecord(
+        id: id,
+        title: title,
+        completedAt: completedAt ?? DateTime.now(),
+        elo: instance.selection.elo,
+        playerIsWhite: instance.playerIsWhite,
+        startFen: positions.first,
+        uciMoves: List.unmodifiable(uciMoves),
+        sanMoves: List.unmodifiable(sanMoves),
+        startPly: startPly,
+        playerMoves: playerMoves,
+        endReason: endReason,
+      );
+}
+
+String drillPgn({
+  required String startFen,
+  required List<String> sanMoves,
+  required bool playerIsWhite,
+  required String event,
+  required int elo,
+}) {
+  final replay = chess.Chess.fromFEN(startFen);
+  for (final san in sanMoves) {
+    if (!replay.move(san)) break;
   }
+  final result = naturalGameResult(replay) ?? '*';
+  replay.set_header([
+    'Event',
+    event,
+    'White',
+    playerIsWhite ? 'Player' : 'Maia $elo',
+    'Black',
+    playerIsWhite ? 'Maia $elo' : 'Player',
+    'Result',
+    result,
+  ]);
+  return replay.pgn();
+}
+
+String drillRecordId() {
+  final time = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  final noise = Random().nextInt(1 << 30).toRadixString(36);
+  return '$time-$noise';
 }
 
 /// Chessground may report castling as king-takes-rook; chess.dart and Maia
@@ -468,57 +508,344 @@ class DrillReport {
       .length;
 }
 
-/// Summary of a finished drill kept for the history list.
-class DrillHistoryEntry {
-  const DrillHistoryEntry({
+/// A finished drill kept in history: its moves, then the Stockfish report and
+/// rating estimate once background analysis has produced them.
+class DrillRecord {
+  DrillRecord({
+    required this.id,
     required this.title,
     required this.completedAt,
-    required this.playerMoves,
     required this.elo,
-    this.accuracy,
+    required this.playerIsWhite,
+    required this.startFen,
+    required this.uciMoves,
+    required this.sanMoves,
+    required this.startPly,
+    required this.playerMoves,
+    this.endReason,
+    this.scores,
+    this.classifications,
+    this.ratingAttempted = false,
     this.estimatedRating,
+    this.ratingLikelihoods,
+    this.legacyAccuracy,
   });
 
+  final String id;
   final String title;
   final DateTime completedAt;
-  final int playerMoves;
   final int elo;
-  final double? accuracy;
+  final bool playerIsWhite;
+
+  /// Null for entries saved before drills kept their moves.
+  final String? startFen;
+
+  /// Every move from [startFen], including the preset line.
+  final List<String> uciMoves;
+  final List<String> sanMoves;
+
+  /// Number of preset moves before the player and Maia took over.
+  final int startPly;
+  final int playerMoves;
+  final DrillEndReason? endReason;
+
+  /// Stockfish results for each position from [startPly] on.
+  final List<StockfishReview>? scores;
+  final List<ClassifiedMove>? classifications;
+  final bool ratingAttempted;
   final int? estimatedRating;
+  final Map<int, double>? ratingLikelihoods;
+
+  /// Accuracy saved by entries from before reports were stored.
+  final double? legacyAccuracy;
+
+  /// Positions from [startFen], one more than [uciMoves] when valid.
+  late final List<String> positions = _replay();
+
+  List<String> _replay() {
+    final fen = startFen;
+    if (fen == null) return const [];
+    try {
+      final replay = chess.Chess.fromFEN(fen);
+      final result = <String>[replay.fen];
+      for (final uci in uciMoves) {
+        final move = replay
+            .moves({'asObjects': true})
+            .cast<chess.Move>()
+            .where((candidate) => MaiaEncoding.uci(candidate) == uci)
+            .firstOrNull;
+        if (move == null) return const [];
+        replay.move(move);
+        result.add(replay.fen);
+      }
+      return List.unmodifiable(result);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  bool get hasMoves =>
+      startFen != null &&
+      uciMoves.length > startPly &&
+      sanMoves.length == uciMoves.length &&
+      positions.length == uciMoves.length + 1;
+
+  bool get analyzed =>
+      hasMoves &&
+      scores != null &&
+      classifications != null &&
+      scores!.length == positions.length - startPly;
+
+  /// Nothing left for background analysis to add.
+  bool get complete => !hasMoves || (analyzed && ratingAttempted);
+
+  DrillReport? get report => analyzed
+      ? DrillReport(
+          positions: positions.sublist(startPly),
+          uciMoves: uciMoves.sublist(startPly),
+          sanMoves: sanMoves.sublist(startPly),
+          playerIsWhite: playerIsWhite,
+          scores: scores!,
+          classifications: classifications!,
+        )
+      : null;
+
+  double? get accuracy => report?.accuracy ?? legacyAccuracy;
+
+  DrillRatingEstimate? get rating => estimatedRating == null
+      ? null
+      : DrillRatingEstimate(
+          rating: estimatedRating!,
+          meanLogLikelihood: ratingLikelihoods ?? const {},
+          sampleSize: playerMoves,
+        );
+
+  /// Same drill and the same moves, so stored analysis still applies.
+  bool sameMoves(DrillRecord other) =>
+      other.id == id &&
+      other.startFen == startFen &&
+      other.uciMoves.length == uciMoves.length;
+
+  DrillRecord _copy({
+    List<StockfishReview>? scores,
+    List<ClassifiedMove>? classifications,
+    bool? ratingAttempted,
+    int? Function()? estimatedRating,
+    Map<int, double>? Function()? ratingLikelihoods,
+  }) => DrillRecord(
+    id: id,
+    title: title,
+    completedAt: completedAt,
+    elo: elo,
+    playerIsWhite: playerIsWhite,
+    startFen: startFen,
+    uciMoves: uciMoves,
+    sanMoves: sanMoves,
+    startPly: startPly,
+    playerMoves: playerMoves,
+    endReason: endReason,
+    scores: scores ?? this.scores,
+    classifications: classifications ?? this.classifications,
+    ratingAttempted: ratingAttempted ?? this.ratingAttempted,
+    estimatedRating: estimatedRating == null
+        ? this.estimatedRating
+        : estimatedRating(),
+    ratingLikelihoods: ratingLikelihoods == null
+        ? this.ratingLikelihoods
+        : ratingLikelihoods(),
+    legacyAccuracy: legacyAccuracy,
+  );
+
+  DrillRecord withAnalysis(DrillReport report) => _copy(
+    scores: List.unmodifiable(report.scores),
+    classifications: List.unmodifiable(report.classifications),
+  );
+
+  DrillRecord withRating(DrillRatingEstimate? estimate) => _copy(
+    ratingAttempted: true,
+    estimatedRating: () => estimate?.rating,
+    ratingLikelihoods: () => estimate == null
+        ? null
+        : Map.unmodifiable(estimate.meanLogLikelihood),
+  );
+
+  String pgn({required String event}) => drillPgn(
+    startFen: startFen ?? chess.Chess.DEFAULT_POSITION,
+    sanMoves: sanMoves,
+    playerIsWhite: playerIsWhite,
+    event: event,
+    elo: elo,
+  );
 
   Map<String, Object?> toJson() => {
+    'version': 2,
+    'id': id,
     'title': title,
     'completedAt': completedAt.toUtc().toIso8601String(),
-    'playerMoves': playerMoves,
     'elo': elo,
-    if (accuracy != null) 'accuracy': accuracy,
-    if (estimatedRating != null) 'estimatedRating': estimatedRating,
+    'playerIsWhite': playerIsWhite,
+    'startFen': ?startFen,
+    'uciMoves': uciMoves,
+    'sanMoves': sanMoves,
+    'startPly': startPly,
+    'playerMoves': playerMoves,
+    'endReason': ?endReason?.name,
+    if (scores case final scores?)
+      'scores': [
+        for (final score in scores)
+          [score.evaluation, score.mate, score.bestMove],
+      ],
+    if (classifications case final classifications?)
+      'classifications': [
+        for (final move in classifications)
+          [move.ply, move.classification.name, move.moverIsWhite],
+      ],
+    'ratingAttempted': ratingAttempted,
+    'estimatedRating': ?estimatedRating,
+    if (ratingLikelihoods case final likelihoods?)
+      'ratingLikelihoods': {
+        for (final entry in likelihoods.entries) '${entry.key}': entry.value,
+      },
+    'legacyAccuracy': ?legacyAccuracy,
   };
 
-  static DrillHistoryEntry? fromJson(Object? value) {
+  /// Returns null for malformed entries; reads version 1 summaries too.
+  static DrillRecord? fromJson(Object? value) {
     if (value is! Map) return null;
+    if (value['version'] != 2) return _fromLegacy(value);
+    final id = value['id'];
+    final title = value['title'];
+    final completed = DateTime.tryParse('${value['completedAt']}');
+    final elo = _decodeMaiaRating(value['elo']);
+    final playerIsWhite = value['playerIsWhite'];
+    final startFen = value['startFen'];
+    final uci = value['uciMoves'];
+    final san = value['sanMoves'];
+    final startPly = value['startPly'];
+    final playerMoves = value['playerMoves'];
+    if (id is! String ||
+        title is! String ||
+        completed == null ||
+        elo == null ||
+        playerIsWhite is! bool ||
+        (startFen != null && startFen is! String) ||
+        uci is! List ||
+        san is! List ||
+        uci.any((move) => move is! String) ||
+        san.any((move) => move is! String) ||
+        startPly is! int ||
+        startPly < 0 ||
+        playerMoves is! int ||
+        playerMoves < 0) {
+      return null;
+    }
+    final rating = value['estimatedRating'];
+    final legacyAccuracy = value['legacyAccuracy'];
+    return DrillRecord(
+      id: id,
+      title: title,
+      completedAt: completed,
+      elo: elo,
+      playerIsWhite: playerIsWhite,
+      startFen: startFen as String?,
+      uciMoves: List.unmodifiable(uci.cast<String>()),
+      sanMoves: List.unmodifiable(san.cast<String>()),
+      startPly: startPly,
+      playerMoves: playerMoves,
+      endReason: DrillEndReason.values
+          .where((reason) => reason.name == value['endReason'])
+          .firstOrNull,
+      scores: _decodeScores(value['scores']),
+      classifications: _decodeClassifications(value['classifications']),
+      ratingAttempted: value['ratingAttempted'] == true,
+      estimatedRating: _decodeMaiaRating(rating),
+      ratingLikelihoods: _decodeLikelihoods(value['ratingLikelihoods']),
+      legacyAccuracy: legacyAccuracy is num ? legacyAccuracy.toDouble() : null,
+    );
+  }
+
+  static DrillRecord? _fromLegacy(Map<dynamic, dynamic> value) {
     final title = value['title'];
     final completed = DateTime.tryParse('${value['completedAt']}');
     final moves = value['playerMoves'];
     final elo = _decodeMaiaRating(value['elo']);
     final accuracy = value['accuracy'];
-    final rating = value['estimatedRating'];
-    if (title is! String ||
-        completed == null ||
-        moves is! int ||
-        elo == null ||
-        (accuracy != null && accuracy is! num) ||
-        (rating != null && _decodeMaiaRating(rating) == null)) {
+    if (title is! String || completed == null || moves is! int || elo == null) {
       return null;
     }
-    return DrillHistoryEntry(
+    return DrillRecord(
+      id: 'legacy-${completed.microsecondsSinceEpoch}-${title.hashCode}',
       title: title,
       completedAt: completed,
-      playerMoves: moves,
       elo: elo,
-      accuracy: (accuracy as num?)?.toDouble(),
-      estimatedRating: rating as int?,
+      playerIsWhite: true,
+      startFen: null,
+      uciMoves: const [],
+      sanMoves: const [],
+      startPly: 0,
+      playerMoves: moves,
+      ratingAttempted: true,
+      estimatedRating: _decodeMaiaRating(value['estimatedRating']),
+      legacyAccuracy: accuracy is num ? accuracy.toDouble() : null,
     );
+  }
+
+  static List<StockfishReview>? _decodeScores(Object? value) {
+    if (value is! List) return null;
+    final result = <StockfishReview>[];
+    for (final item in value) {
+      if (item is! List || item.length != 3) return null;
+      final evaluation = item[0];
+      final mate = item[1];
+      final best = item[2];
+      if (evaluation is! int ||
+          (mate != null && mate is! int) ||
+          best is! String) {
+        return null;
+      }
+      result.add(StockfishReview(evaluation, best, mate: mate as int?));
+    }
+    return List.unmodifiable(result);
+  }
+
+  static List<ClassifiedMove>? _decodeClassifications(Object? value) {
+    if (value is! List) return null;
+    final result = <ClassifiedMove>[];
+    for (final item in value) {
+      if (item is! List || item.length != 3) return null;
+      final ply = item[0];
+      final classification = MoveClassification.values
+          .where((candidate) => candidate.name == item[1])
+          .firstOrNull;
+      final mover = item[2];
+      if (ply is! int ||
+          classification == null ||
+          (mover != null && mover is! bool)) {
+        return null;
+      }
+      result.add(
+        ClassifiedMove(
+          ply: ply,
+          classification: classification,
+          moverIsWhite: mover as bool?,
+        ),
+      );
+    }
+    return List.unmodifiable(result);
+  }
+
+  static Map<int, double>? _decodeLikelihoods(Object? value) {
+    if (value is! Map) return null;
+    final result = <int, double>{};
+    for (final entry in value.entries) {
+      final rating = int.tryParse('${entry.key}');
+      final likelihood = entry.value;
+      if (rating == null || likelihood is! num || !likelihood.isFinite) {
+        return null;
+      }
+      result[rating] = likelihood.toDouble();
+    }
+    return Map.unmodifiable(result);
   }
 }
 
@@ -661,28 +988,94 @@ class DrillStore {
     );
   }
 
-  static Future<List<DrillHistoryEntry>> readHistory() async {
-    final value = _decode(await _preferences(), drillHistoryPreferenceKey);
+  // History writes are read-modify-write; run them one at a time so a save
+  // and a background analysis update cannot overwrite each other. Waiters are
+  // completers created by each caller, never a shared long-lived future.
+  static bool _historyBusy = false;
+  static final List<Completer<void>> _historyWaiters = [];
+
+  static Future<T> _serializeHistory<T>(Future<T> Function() action) async {
+    if (_historyBusy) {
+      final waiter = Completer<void>();
+      _historyWaiters.add(waiter);
+      await waiter.future;
+    }
+    _historyBusy = true;
+    try {
+      return await action();
+    } finally {
+      if (_historyWaiters.isEmpty) {
+        _historyBusy = false;
+      } else {
+        _historyWaiters.removeAt(0).complete();
+      }
+    }
+  }
+
+  static Future<List<DrillRecord>> readHistory() async {
+    final preferences = await _preferences();
+    final value =
+        _decode(preferences, drillHistoryPreferenceKey) ??
+        _decode(preferences, _drillLegacyHistoryPreferenceKey);
     if (value is! List) return const [];
     return [
       for (final item in value.take(drillMaximumHistory))
-        ?DrillHistoryEntry.fromJson(item),
+        ?DrillRecord.fromJson(item),
     ];
   }
 
-  static Future<void> addHistory(DrillHistoryEntry entry) async {
-    final existing = await readHistory();
-    await (await _preferences()).setString(
+  static Future<void> _writeHistory(List<DrillRecord> records) async {
+    final preferences = await _preferences();
+    await preferences.setString(
       drillHistoryPreferenceKey,
       jsonEncode([
-        entry.toJson(),
-        for (final item in existing.take(drillMaximumHistory - 1))
-          item.toJson(),
+        for (final record in records.take(drillMaximumHistory)) record.toJson(),
       ]),
     );
+    await preferences.remove(_drillLegacyHistoryPreferenceKey);
   }
 
-  static Future<void> clearHistory() async {
-    await (await _preferences()).remove(drillHistoryPreferenceKey);
-  }
+  /// Saves [record] as the newest entry, replacing an older save of the same
+  /// drill. Analysis stored for identical moves is kept.
+  static Future<void> saveRecord(DrillRecord record) => _serializeHistory(
+    () async {
+      final existing = await readHistory();
+      final previous = existing.where((item) => item.id == record.id);
+      var saved = record;
+      if (previous.firstOrNull case final old? when old.sameMoves(record)) {
+        if (old.analyzed && !record.analyzed) {
+          saved = saved.withAnalysis(old.report!);
+        }
+        if (old.ratingAttempted && !record.ratingAttempted) {
+          saved = saved.withRating(old.rating);
+        }
+      }
+      await _writeHistory([
+        saved,
+        for (final item in existing)
+          if (item.id != record.id) item,
+      ]);
+    },
+  );
+
+  /// Applies [update] to the stored entry [id], if it still exists.
+  static Future<DrillRecord?> updateRecord(
+    String id,
+    DrillRecord? Function(DrillRecord stored) update,
+  ) => _serializeHistory(() async {
+    final existing = await readHistory();
+    DrillRecord? updated;
+    final next = [
+      for (final item in existing)
+        if (item.id == id) (updated = update(item)) ?? item else item,
+    ];
+    if (updated != null) await _writeHistory(next);
+    return updated;
+  });
+
+  static Future<void> clearHistory() => _serializeHistory(() async {
+    final preferences = await _preferences();
+    await preferences.remove(drillHistoryPreferenceKey);
+    await preferences.remove(_drillLegacyHistoryPreferenceKey);
+  });
 }

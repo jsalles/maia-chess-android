@@ -1886,4 +1886,15 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get drillPawnsMinority => '폰 열세';
+
+  @override
+  String drillRoundProgress(String round, String current, String total) {
+    return '$round회차 · 드릴 $current/$total';
+  }
+
+  @override
+  String get drillAnalysisPending => '분석 대기 중…';
+
+  @override
+  String get drillNoSavedMoves => '이 드릴의 수는 저장되지 않았습니다.';
 }

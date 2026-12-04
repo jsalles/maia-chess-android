@@ -557,5 +557,8 @@
   "drillPawnsNoFlank": "पार्श्व प्यादे नहीं",
   "drillPawnsBalanced": "बराबर प्यादे",
   "drillPawnsMajority": "प्यादा बहुमत",
-  "drillPawnsMinority": "प्यादा अल्पसंख्या"
+  "drillPawnsMinority": "प्यादा अल्पसंख्या",
+  "drillRoundProgress": "राउंड {round} · ड्रिल {current} / {total}",
+  "drillAnalysisPending": "विश्लेषण बाकी है…",
+  "drillNoSavedMoves": "इस ड्रिल की चालें सहेजी नहीं गईं।"
 }
