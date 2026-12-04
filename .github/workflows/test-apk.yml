@@ -1,0 +1,83 @@
+# Fork-only: builds a signed, installable "Maia Drills" APK for personal device
+# testing. Not part of the Stable release process; do not upstream. Official
+# release builds stay unsigned in Checks and are signed by the maintainer.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   MAIA_TEST_KEYSTORE_BASE64   base64 of a PKCS12 keystore with alias mobile-maia
+#   MAIA_TEST_KEYSTORE_PASSWORD its password
+# Without them the job finishes with a notice and builds nothing.
+name: Signed test APK
+on:
+  push:
+    branches: [feature/drills]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-apk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check signing secrets
+        id: secrets
+        env:
+          KEYSTORE: ${{ secrets.MAIA_TEST_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.MAIA_TEST_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Add MAIA_TEST_KEYSTORE_BASE64 and MAIA_TEST_KEYSTORE_PASSWORD secrets to build a signed test APK."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          lfs: true
+      - name: Verify reviewed Gradle security pin
+        if: steps.secrets.outputs.ready == 'true'
+        run: python3 tool/verify_gradle_wrapper.py
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Flutter
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          git clone --depth 1 --branch 3.47.8 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = 737ba8f885dc774b53b442759999a312c9461e4e
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Verify Maia model
+        if: steps.secrets.outputs.ready == 'true'
+        run: python3 tool/verify_model.py
+      - name: Build signed test APK
+        if: steps.secrets.outputs.ready == 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MAIA_TEST_KEYSTORE_BASE64 }}
+          MOBILE_MAIA_STORE_PASSWORD: ${{ secrets.MAIA_TEST_KEYSTORE_PASSWORD }}
+          MOBILE_MAIA_KEY_PASSWORD: ${{ secrets.MAIA_TEST_KEYSTORE_PASSWORD }}
+          MOBILE_MAIA_TEST_APP_SUFFIX: .drills
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/maia-test.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          export MOBILE_MAIA_KEYSTORE="$keystore"
+          flutter pub get --enforce-lockfile
+          # As in tool/build_android_release.sh: the release configuration pass
+          # drops test-only native plugins (integration_test) from the
+          # generated plugin registrant before compiling.
+          flutter build apk --release --config-only
+          flutter build apk --release --no-pub
+          rm -f "$keystore"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/maia-drills-${GITHUB_SHA::7}.apk"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          name: maia-drills-apk-${{ github.sha }}
+          path: dist/*.apk
+          retention-days: 14
