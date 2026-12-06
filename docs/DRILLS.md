@@ -11,7 +11,8 @@ matches the player.
 
 ## Behavior
 
-- **Home → Drills** opens setup. Side, Maia rating and moves per drill are
+- **Home → Maia drills** (under Recent games, above Endgame drills) opens
+  setup. Side, Maia rating and moves per drill are
   defaults for drills added next. Tap a selected drill to change its settings.
 - **Openings**: 35 openings and their named variations from the Maia Platform
   dataset. The line is replayed, then the player and Maia continue from it.
@@ -95,10 +96,12 @@ Data provenance is recorded in [third-party notices](../THIRD_PARTY_NOTICES.md).
 ## Fork test builds
 
 `.github/workflows/test-apk.yml` (fork-only, not for upstream) builds a signed
-APK on every push to `main` or a `feature/…` branch, or on demand. With
+APK on every push to `main`, a `feature/…` or a `sync/…` branch, or on demand. With
 `MOBILE_MAIA_TEST_APP_SUFFIX=.drills` the app installs as
-`com.dash1971.maia_chess.drills`, labelled "Maia Drills", beside the official
-app and with separate storage. Unset, the build is unchanged. It needs the
+`com.dash1971.maia_chess.drills` beside the official
+app and with separate storage. The workflow labels it "Maia Drills" in its
+build checkout only, so the committed manifest keeps the Stable label that
+upstream's build contract test requires. Unset, the build is unchanged. It needs the
 `MAIA_TEST_KEYSTORE_BASE64` and `MAIA_TEST_KEYSTORE_PASSWORD` repository
 secrets; the keystore alias must be `mobile-maia`.
 

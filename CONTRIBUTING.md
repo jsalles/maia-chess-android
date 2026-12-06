@@ -7,10 +7,14 @@ second hardware history. Maintainers can cross-link reports affecting both.
 
 Substantial features are discussed and tested in
 [Preview](https://github.com/Dash1971/maia-chess-android-preview/issues) before
-Stable promotion. This does not prevent focused fixes to Stable. Security issues
+Stable promotion. A separate Stable app fix requires an explicitly approved hotfix reason; routine app, localization, refactoring and app-test work starts in Preview. Security issues
 use [private reporting](SECURITY.md), not public bug reports.
 
 ## Set up and run
+
+To build an installable Stable APK for your own phone, follow
+[Build your own Stable APK](docs/BUILD_YOUR_OWN_APK.md). The instructions below
+are for development and debug runs.
 
 Use the Flutter version/revision in the checked-out `.fvmrc` and CI, JDK 17,
 Android SDK 36, Python 3 and Git LFS. Reuse existing SDKs/caches. Before model
@@ -34,6 +38,15 @@ for feature work so it does not overwrite a usual installation. Export important
 games before using a development build with the same Android package.
 
 ## Checks
+
+README and guide-only Markdown changes use [documentation-only CI](docs/SHARED_BUILD_PROCESS.md#documentation-only-ci).
+You can check their local links without installing Flutter:
+
+```sh
+python3 -m unittest discover -s tool -p documentation_links_test.py
+```
+
+Code, tooling, app inputs and manual release runs retain the full checks below.
 
 ```sh
 flutter gen-l10n
@@ -63,5 +76,5 @@ Before opening a PR:
 - Assess a companion in the other repository for shared build/test/cleanup work.
 - Keep keys, private photos, local paths, models and bulk output out of the PR.
 
-Contributions use the [project licence](LICENSE). See [the docs index](docs/README.md)
+Contributions use the [project license](LICENSE). See [the docs index](docs/README.md)
 for feature, architecture, release and historical references.
