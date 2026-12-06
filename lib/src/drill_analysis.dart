@@ -63,6 +63,12 @@ class DrillAnalyzer {
       onProgress?.call(scores.length, positions.length);
     }
     if (_cancelled) return null;
+    // Same classifier inputs as Game Review, including the Brilliant
+    // exchange model; injected test engines classify by thresholds only.
+    final exchangeModel = evaluator == null
+        ? await OpenBrillyFinderAssets.load()
+        : null;
+    if (_cancelled) return null;
     var materialCache = <String, int>{};
     if (evaluator == null) {
       // Match Game Review: confirm provisional standout moves with a deeper
@@ -72,6 +78,7 @@ class DrillAnalyzer {
         positions: positions,
         uciMoves: uciMoves,
         requireReliableComparisons: false,
+        exchangeModelJson: exchangeModel,
       );
       _job = provisional;
       final List<ClassifiedMove> provisionalMoves;
@@ -102,6 +109,7 @@ class DrillAnalyzer {
       positions: positions,
       uciMoves: uciMoves,
       materialCache: materialCache,
+      exchangeModelJson: exchangeModel,
     );
     _job = job;
     final List<ClassifiedMove> classifications;
@@ -144,7 +152,8 @@ class DrillAnalyzer {
     var completed = 0;
     for (final ply in plies) {
       final history = positions.sublist(0, ply);
-      final before = chess.Chess.fromFEN(history.last);
+      final before = drillPosition(history.last);
+      final played = record.uciMoves[ply - 1];
       for (final rating in levels) {
         await throttle?.call();
         if (_cancelled) return null;
@@ -153,11 +162,11 @@ class DrillAnalyzer {
         completed++;
         if (logits != null && logits.length == 4352) {
           probabilities[rating]!.add(
-            MaiaEncoding.reviewMove(
-              before,
-              record.uciMoves[ply - 1],
-              logits,
-            ).probability,
+            MaiaEncoding.legalMoveProbabilities(before, logits)
+                    .where((candidate) => candidate.uci == played)
+                    .firstOrNull
+                    ?.probability ??
+                0,
           );
         }
         onProgress?.call(completed, total);

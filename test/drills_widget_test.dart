@@ -1,4 +1,3 @@
-import 'package:chess/chess.dart' as chess;
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart' as dc;
 import 'package:flutter/material.dart';
@@ -29,7 +28,7 @@ DrillRecord _analyzedRecord() {
     completedAt: DateTime.utc(2026, 12, 3, 18, 30),
     elo: 1500,
     playerIsWhite: true,
-    startFen: chess.Chess.DEFAULT_POSITION,
+    startFen: dc.kInitialFEN,
     uciMoves: const ['e2e4', 'e7e5', 'g1f3', 'b8c6'],
     sanMoves: const ['e4', 'e5', 'Nf3', 'Nc6'],
     startPly: 2,
