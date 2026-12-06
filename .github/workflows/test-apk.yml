@@ -9,7 +9,7 @@
 name: Signed test APK
 on:
   push:
-    branches: [main, 'feature/**']
+    branches: [main, 'feature/**', 'sync/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,6 +66,11 @@ jobs:
           keystore="$RUNNER_TEMP/maia-test.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
           export MOBILE_MAIA_KEYSTORE="$keystore"
+          # Label the test app in this throwaway checkout only; the committed
+          # manifest keeps the Stable label required by the build contract.
+          sed -i 's/android:label="Mobile Maia"/android:label="Maia Drills"/' \
+            android/app/src/main/AndroidManifest.xml
+          grep -q 'android:label="Maia Drills"' android/app/src/main/AndroidManifest.xml
           flutter pub get --enforce-lockfile
           # As in tool/build_android_release.sh: the release configuration pass
           # drops test-only native plugins (integration_test) from the
