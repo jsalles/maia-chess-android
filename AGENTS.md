@@ -1,8 +1,19 @@
-# Mobile Maia Stable repository
+# Mobile Maia canonical repository
 
-Read the workspace AGENTS.md as well as this file. This checkout is the Stable,
-blue-icon, unflavored `com.dash1971.maia_chess` app. Preview/Dev have separate
-identities and release procedures; tooling work does not authorize promotion.
+Read the workspace AGENTS.md as well as this file. Source, issues, feature PRs
+and current documentation for every channel live in this repository. Develop on
+`preview`; Stable `main` receives tested Preview code only after explicit promotion
+approval. The separate Preview repository is a build-release feed and historical
+reference. This owner decision supersedes repository-level Preview-first routing;
+it preserves Preview testing and Stable promotion gates. See
+[the migration](https://github.com/Dash1971/maia-chess-android/issues/139) for the
+branch/workflow implementation status.
+
+The default unflavored build remains the blue-icon Stable
+`com.dash1971.maia_chess` app. Preview/Dev retain separate identities, signing,
+versions, data and release procedures. Do not publish Preview/Dev/test tags in
+the Stable repository. Tooling work and feature PRs do not authorize promotion
+or publication. Leave fix PRs for owner/chosen-reviewer review before merging.
 
 ## Required references
 
@@ -30,6 +41,8 @@ identities and release procedures; tooling work does not authorize promotion.
   downloads. Reuse shared tools/caches; clean only task-owned bulk on every host
   promptly, including on failure/cancellation, before task completion. Preserve
   source, keys and others' active work; record removed paths and disk changes.
+
+- [Owner decision register](docs/LICHESS_DIFFERENCES.md): preserve approved Maia behavior, later supersessions and explicit exclusions when promoting or porting Lichess.
 
 ## Product and translation rules
 
@@ -62,3 +75,7 @@ brief decisions/links in app docs. Do not add research bundles, private files,
 credentials or release archives to application source. Complete affected feature,
 README, release/store and screenshot documentation before source freeze; follow
 the release guide's final status and post-publication pass.
+
+## Promotion source boundaries
+
+Open Board Scanner is accepted for Stable 2.7 on its disclosed training/licensing basis. Before changing it, read [the full Lichess flow comparison](docs/BOARD_SCANNER_LICHESS_AUDIT.md) and its pinned reference. Preserve orientation, metadata, late-result/error handling and scoped offline images. New play modes reuse the normal GamePage mechanics and UI; do not create a second loop or lifecycle. App-owned English uses US English while preserving identifiers, URLs, legal text, upstream copies and public anchors.

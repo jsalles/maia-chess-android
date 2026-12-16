@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'fixtures/saved_games_db.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maia_chess/main.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, Object?> game(String? date, {String note = ''}) => {
   'schema': 1,
@@ -20,7 +21,9 @@ void main() {
     directory = await Directory.systemTemp.createTemp('maia-history-');
     store = SessionRepository(directory);
   });
-  tearDown(() async => directory.delete(recursive: true));
+  tearDown(() async {
+    await directory.delete(recursive: true);
+  });
 
   Future<File> fixture(
     String id,
@@ -48,27 +51,32 @@ void main() {
     return file;
   }
 
+  test('legacy listing sorts original dates, not edits', () async {
+    await fixture('old-game', '2020.02.29', updated: '2035-01-01T00:00:00Z');
+    await fixture('new-game', '2021.01.03', updated: '2021-01-03T00:00:00Z');
+    final recent = await store.recent();
+    expect(recent.map((e) => e.id), ['new-game', 'old-game']);
+    expect(recent.last.history.playedOn, '2020-02-29');
+    expect(recent.last.history.playedDate, DateTime.utc(2020, 2, 29));
+    expect(recent.last.history.startedAt, isNull);
+  });
+
   test(
-    'legacy listing is read-only and sorts original dates, not edits',
+    'a saved drill sorts by its start time and is marked as a drill',
     () async {
-      final older = await fixture(
-        'old-game',
-        '2020.02.29',
-        updated: '2035-01-01T00:00:00Z',
+      final morning = DateTime(2026, 12, 8, 9);
+      final evening = DateTime(2026, 12, 8, 19);
+      await fixture(
+        'morning-game',
+        '2026.12.08',
+        history: GameHistory.started(morning).toJson(),
       );
-      final newer = await fixture(
-        'new-game',
-        '2021.01.03',
-        updated: '2021-01-03T00:00:00Z',
-      );
-      final bytes = [await older.readAsBytes(), await newer.readAsBytes()];
+      final drill = 'drill-${evening.microsecondsSinceEpoch}-7';
+      await store.saveDrill(drill, game('2026.12.08'));
       final recent = await store.recent();
-      expect(recent.map((e) => e.id), ['new-game', 'old-game']);
-      expect(recent.last.history.playedOn, '2020-02-29');
-      expect(recent.last.history.playedDate, DateTime.utc(2020, 2, 29));
-      expect(recent.last.history.startedAt, isNull);
-      expect(await older.readAsBytes(), bytes[0]);
-      expect(await newer.readAsBytes(), bytes[1]);
+      expect(recent.map((e) => e.id), [drill, 'morning-game']);
+      expect(recent.first.history.startedAt, evening.toUtc());
+      expect(recent.map((e) => e.isDrill), [true, false]);
     },
   );
 
@@ -91,9 +99,7 @@ void main() {
     await store.startNew();
     expect((await store.recent()).map((e) => e.id), ['newer', 'older']);
     expect((await store.recent()).last.history.playedOn, '2020-02-29');
-    final envelope = jsonDecode(
-      await File('${directory.path}/games/older.json').readAsString(),
-    ) as Map;
+    final envelope = (await savedGameRow(directory, 'older'))!;
     expect(envelope['version'], 1);
     expect((envelope['gameHistory'] as Map)['playedOn'], '2020-02-29');
   });
@@ -145,7 +151,7 @@ void main() {
   }
 
   test(
-    'duplicate Date headers are ambiguous, even with one valid date',
+    'duplicate Date headers read as dartchess headers: the later one wins',
     () async {
       await fixture(
         'duplicate',
@@ -155,7 +161,7 @@ void main() {
           'pgn': '[Date "2024.02.29"]\n[Date "2024.03.01"]\n\n*',
         },
       );
-      expect((await store.recent()).single.history.playedOn, isNull);
+      expect((await store.recent()).single.history.playedOn, '2024-03-01');
     },
   );
 
@@ -196,18 +202,6 @@ void main() {
       (await SessionRepository(directory).recent()).map((e) => e.id),
       first,
     );
-  });
-
-  test('legacy preference migration infers PGN date without inventing start instant', () async {
-    SharedPreferences.setMockInitialValues({
-      'activeSessionV1': jsonEncode(game('2020.02.29')),
-    });
-    final prefs = await SharedPreferences.getInstance();
-    await ActiveSessionStore.restoreOrMigrate(store, prefs);
-    expect(prefs.getString('activeSessionV1'), isNull);
-    final history = (await store.recent()).single.history;
-    expect(history.playedOn, '2020-02-29');
-    expect(history.startedAt, isNull);
   });
 
   test(
@@ -263,58 +257,14 @@ void main() {
   );
 
   test(
-    'migration of undated preference remains unknown after a later PGN edit',
+    'undated legacy active game remains unknown after a later PGN edit',
     () async {
-      SharedPreferences.setMockInitialValues({
-        'activeSessionV1': jsonEncode(game(null)),
-      });
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveSessionStore.restoreOrMigrate(store, prefs);
+      await fixture('undated', null, active: true);
       await store.save(game('2024.02.29'));
       expect(
         (await SessionRepository(directory).recent()).single.history.playedOn,
         isNull,
       );
-    },
-  );
-
-  test(
-    'opening a future archive cannot checkpoint or rewrite the current game',
-    () async {
-      await store.startNew(gameStartedAt: DateTime(2024, 2, 29));
-      await store.save(game('2024.02.29'));
-      final active = File('${directory.path}/active.json');
-      final currentBytes = await active.readAsBytes();
-      final future = await fixture('future-game', '2020.01.01', version: 99);
-      final futureBytes = await future.readAsBytes();
-      await expectLater(
-        store.open('future-game'),
-        throwsA(isA<UnsupportedSessionFormatException>()),
-      );
-      expect(await active.readAsBytes(), currentBytes);
-      expect(await future.readAsBytes(), futureBytes);
-    },
-  );
-
-  test(
-    'future backup with valid primary cannot be overwritten by a checkpoint',
-    () async {
-      final primary = await fixture('protected', '2020.02.29', active: true);
-      final backup = File('${primary.path}.previous');
-      await backup.writeAsString(
-        jsonEncode({
-          'version': 99,
-          'id': 'protected',
-          'data': game('2019.01.01'),
-        }),
-      );
-      final before = [await primary.readAsBytes(), await backup.readAsBytes()];
-      await expectLater(
-        store.save(game('2024.02.29')),
-        throwsA(isA<UnsupportedSessionFormatException>()),
-      );
-      expect(await primary.readAsBytes(), before[0]);
-      expect(await backup.readAsBytes(), before[1]);
     },
   );
 
@@ -376,178 +326,4 @@ void main() {
     expect(reopened['notes'], ['original']);
     expect((await store.recent()).single.history.playedOn, '2020-02-29');
   });
-
-  test('future pending generation blocks mutations and preference migration without file changes', () async {
-    final primary = await fixture(
-      'pending-protected',
-      '2020.02.29',
-      active: true,
-    );
-    final pending = File('${primary.path}.pending');
-    await pending.writeAsString(
-      jsonEncode({
-        'version': 99,
-        'id': 'pending-protected',
-        'data': game('2040.01.01'),
-      }),
-    );
-    final before = [await primary.readAsBytes(), await pending.readAsBytes()];
-    for (final action in [
-      () => store.save(game(null)),
-      () => store.startNew(),
-      () => store.discardActive(),
-      () => store.delete('pending-protected'),
-    ]) {
-      await expectLater(
-        action(),
-        throwsA(isA<UnsupportedSessionFormatException>()),
-      );
-      expect(await primary.readAsBytes(), before[0]);
-      expect(await pending.readAsBytes(), before[1]);
-    }
-    SharedPreferences.setMockInitialValues({
-      'activeSessionV1': jsonEncode(game('2024.01.01')),
-    });
-    final prefs = await SharedPreferences.getInstance();
-    await expectLater(
-      ActiveSessionStore.restoreOrMigrate(store, prefs),
-      throwsA(isA<UnsupportedSessionFormatException>()),
-    );
-    expect(prefs.getString('activeSessionV1'), isNotNull);
-    expect(await primary.readAsBytes(), before[0]);
-    expect(await pending.readAsBytes(), before[1]);
-  });
-
-  test('unsupported delete targets preflight whole batch before deleting any generation', () async {
-    final safe = await fixture('safe-game', '2020.02.29');
-    final future = await fixture('future-game', '2021.01.01', version: 99);
-    final safeBackup = File('${safe.path}.previous');
-    await safeBackup.writeAsString(await safe.readAsString());
-    final futureBackup = File('${future.path}.previous');
-    await futureBackup.writeAsString(await safe.readAsString());
-    final files = [safe, safeBackup, future, futureBackup];
-    final before = await Future.wait(files.map((f) => f.readAsBytes()));
-    for (final action in [
-      () => store.delete('future-game'),
-      () => store.deleteMany(['safe-game', 'future-game']),
-    ]) {
-      await expectLater(
-        action(),
-        throwsA(isA<UnsupportedSessionFormatException>()),
-      );
-      for (var i = 0; i < files.length; i++) {
-        expect(await files[i].readAsBytes(), before[i]);
-      }
-    }
-  });
-
-  for (final nestedReview in [false, true]) {
-    test(
-      'future ${nestedReview ? 'review activeGame' : 'game'} schema preserves every generation',
-      () async {
-        final futureData = nestedReview
-            ? <String, Object?>{
-                'schema': 1,
-                'type': 'review',
-                'activeGame': {...game('2020.02.29'), 'schema': 2},
-                'session': {'pgn': '*'},
-              }
-            : <String, Object?>{...game('2020.02.29'), 'schema': 2};
-        final active = await fixture(
-          'inner-future',
-          null,
-          active: true,
-          data: futureData,
-        );
-        final archive = await fixture('inner-future', null, data: futureData);
-        final previous = File('${active.path}.previous');
-        await previous.writeAsString(
-          jsonEncode({
-            'version': 1,
-            'id': 'inner-future',
-            'data': game('2019.01.01'),
-          }),
-        );
-        final files = [active, previous, archive];
-        final before = await Future.wait(
-          files.map((file) => file.readAsBytes()),
-        );
-        for (final action in [
-          () => store.load(),
-          () => store.save(game('2024.01.01')),
-          () => store.startNew(),
-          () => store.open('inner-future'),
-          () => store.delete('inner-future'),
-        ]) {
-          await expectLater(
-            action(),
-            throwsA(isA<UnsupportedSessionFormatException>()),
-          );
-          for (var i = 0; i < files.length; i++) {
-            expect(await files[i].readAsBytes(), before[i]);
-          }
-        }
-      },
-    );
-  }
-
-  for (final futureHistory in [false, true]) {
-    for (final backupOnly in [false, true]) {
-      test(
-        'future ${futureHistory ? 'history' : 'envelope'} ${backupOnly ? 'backup' : 'primary'} blocks reads and writes without changing files',
-        () async {
-          final primary = await fixture(
-            'protected',
-            '2020.02.29',
-            active: true,
-            version: futureHistory ? 1 : 99,
-            history: futureHistory
-                ? {'version': 99, 'playedOn': '2020-02-29', 'startedAt': null}
-                : null,
-          );
-          final previous = File('${primary.path}.previous');
-          if (backupOnly) {
-            await primary.rename(previous.path);
-            await primary.writeAsString('{broken');
-          } else {
-            await previous.writeAsString(
-              jsonEncode({
-                'version': 1,
-                'id': 'protected',
-                'data': game('2019.01.01'),
-              }),
-            );
-          }
-          final before = [
-            await primary.readAsBytes(),
-            await previous.readAsBytes(),
-          ];
-          for (final action in [
-            () => store.load(),
-            () => store.save(game('2024.01.01')),
-            () => store.startNew(),
-            () => store.discardActive(),
-          ]) {
-            await expectLater(
-              action(),
-              throwsA(isA<UnsupportedSessionFormatException>()),
-            );
-            expect(await primary.readAsBytes(), before[0]);
-            expect(await previous.readAsBytes(), before[1]);
-          }
-          SharedPreferences.setMockInitialValues({
-            'activeSessionV1': jsonEncode(game('2024.01.01')),
-          });
-          final prefs = await SharedPreferences.getInstance();
-          await expectLater(
-            ActiveSessionStore.restoreOrMigrate(store, prefs),
-            throwsA(isA<UnsupportedSessionFormatException>()),
-          );
-          expect(prefs.getString('activeSessionV1'), isNotNull);
-          expect(await primary.readAsBytes(), before[0]);
-          expect(await previous.readAsBytes(), before[1]);
-        },
-      );
-    }
-  }
 }

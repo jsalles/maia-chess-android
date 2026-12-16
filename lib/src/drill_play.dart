@@ -206,12 +206,13 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
     );
   }
 
-  void _moveFeedback(chess.Move move) => _emit(
-    acceptedMoveFeedbackEvent(
-      capture: move.captured != null,
-      check: _game.inCheck,
-    ),
-  );
+  void _moveFeedback(({dc.NormalMove move, bool capture, bool check}) played) =>
+      _emit(
+        acceptedMoveFeedbackEvent(
+          capture: played.capture,
+          check: played.check,
+        ),
+      );
 
   void _onBoardMove(dc.Move move, {bool? viaDragAndDrop}) {
     if (_game.finished || _thinking || !_game.playerToMove) return;
@@ -283,7 +284,7 @@ class _DrillSessionPageState extends State<DrillSessionPage> {
       final remaining = _drillMaiaMinimumReplyDelay - stopwatch.elapsed;
       if (remaining > Duration.zero) await Future<void>.delayed(remaining);
       if (!mounted || generation != _generation) return;
-      final played = game.play(MaiaEncoding.uci(move));
+      final played = game.play(standardUci(game.position, move));
       setState(() => _thinking = false);
       if (played != null) _moveFeedback(played);
       _syncBoard();
@@ -720,13 +721,9 @@ class _DrillReportPageState extends State<DrillReportPage> {
     final best = report.scores[ply - 1].bestMove;
     if (best.length < 4 || best == report.uciMoves[ply - 1]) return null;
     try {
-      final position = chess.Chess.fromFEN(report.positions[ply - 1]);
-      final move = position
-          .moves({'asObjects': true})
-          .cast<chess.Move>()
-          .where((candidate) => MaiaEncoding.uci(candidate) == best)
-          .firstOrNull;
-      return move == null ? null : position.move_to_san(move);
+      final position = drillPosition(report.positions[ply - 1]);
+      final move = drillLegalMove(position, best);
+      return move == null ? null : position.makeSan(move).$2;
     } catch (_) {
       return null;
     }

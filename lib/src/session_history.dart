@@ -33,30 +33,24 @@ class GameHistory {
 
   factory GameHistory.fromLegacy(Object? data) {
     final game = gameData(data);
-    final pgn = game?['pgn'];
+    final tree = game?['tree'];
+    final pgn = game?['pgn'] ?? (tree is Map ? tree['pgn'] : null);
     if (pgn is! String) return const GameHistory();
-    final header = RegExp(r'\s*\[([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]');
-    var offset = pgn.startsWith('\uFEFF') ? 1 : 0;
+    // dartchess headers, as Lichess reads them; movetext is not parsed.
     String? date;
-    var count = 0;
-    while (offset < pgn.length) {
-      final match = header.matchAsPrefix(pgn, offset);
-      if (match == null) {
-        break; // Never interpret tags inside movetext/comments.
-      }
-      offset = match.end;
-      if (offset > 8192) return const GameHistory();
-      if (match[1] == 'Date') {
-        count++;
-        date = match[2];
-      }
-    }
-    if (count != 1 ||
-        date == null ||
-        !RegExp(r'^\d{4}\.\d{2}\.\d{2}$').hasMatch(date)) {
+    try {
+      pg.visitPgnGames(
+        pgn,
+        parseMoves: false,
+        onGame: (record) => date ??= record.game.headers['Date'],
+      );
+    } on Object {
       return const GameHistory();
     }
-    final parsed = _calendarDate(date.replaceAll('.', '-'));
+    if (date == null || !RegExp(r'^\d{4}\.\d{2}\.\d{2}$').hasMatch(date!)) {
+      return const GameHistory();
+    }
+    final parsed = _calendarDate(date!.replaceAll('.', '-'));
     return GameHistory(playedOn: parsed == null ? null : _dateText(parsed));
   }
 
@@ -95,8 +89,10 @@ class GameHistory {
   };
 }
 
-/// A newer format is not corruption: neither overwrite it nor roll back to an
-/// older backup. The caller's existing storage-error UI can report the failure.
+/// Data in a newer format than this build reads. A saved game in a newer format
+/// is skipped and left in place, with a notice; the live game file follows
+/// Lichess (no live game, and the next game replaces it). See D65 in
+/// docs/LICHESS_DIFFERENCES.md.
 class UnsupportedSessionFormatException implements Exception {
   const UnsupportedSessionFormatException(this.area, this.version);
   final String area;
@@ -109,15 +105,118 @@ class UnsupportedSessionFormatException implements Exception {
 
 /// Missing schema belongs to legacy snapshots. An explicit unsupported schema
 /// is not corruption and must not be rewritten by an older reader.
-void validateSessionSchema(Object? data) {
+void validateSessionSchema(Object? data, {bool checkSetup = true}) {
   if (data is! Map) return;
-  if (data.containsKey('schema') && data['schema'] != 1) {
+  if (data.containsKey('schema') &&
+      data['schema'] != 1 &&
+      data['schema'] != 2) {
     throw UnsupportedSessionFormatException('session', data['schema']);
   }
+  if (data['tree'] case final Map tree) {
+    if (tree['version'] != 2) {
+      throw UnsupportedSessionFormatException('tree', tree['version']);
+    }
+  }
   if (data['type'] == 'review') {
-    final game = data['activeGame'];
-    if (game is Map && game.containsKey('schema') && game['schema'] != 1) {
-      throw UnsupportedSessionFormatException('activeGame', game['schema']);
+    validateSessionSchema(data['activeGame'], checkSetup: checkSetup);
+  }
+  if (data['type'] == 'endgame-drill') {
+    if (data['version'] != 1 && data['version'] != 2 && data['version'] != 3) {
+      throw UnsupportedSessionFormatException('endgame-drill', data['version']);
+    }
+    validateSessionSchema(data['game'], checkSetup: checkSetup);
+  }
+  if (checkSetup) _validateStoredCastling(data);
+}
+
+/// Only these known checkpoints may release a slot after a recognized failure.
+/// Generic repository payloads are not required to have these app-specific kinds.
+void _validateRecoveryShape(Object? data) {
+  final kind = data is Map ? data['type'] : null;
+  if (!const ['game', 'review', 'analysis', 'endgame-drill'].contains(kind)) {
+    throw UnsupportedSessionFormatException('checkpoint kind', kind);
+  }
+  final sourceKey = kind == 'review'
+      ? 'activeGame'
+      : kind == 'endgame-drill'
+      ? 'game'
+      : null;
+  final source = sourceKey == null ? null : (data as Map)[sourceKey];
+  final requiresSource =
+      kind == 'endgame-drill' && (data as Map)['version'] != 1;
+  if ((source != null || requiresSource) &&
+      (source is! Map || source['type'] != 'game')) {
+    throw UnsupportedSessionFormatException(
+      'checkpoint source kind',
+      source is Map ? source['type'] : null,
+    );
+  }
+}
+
+/// Castling-only preflight before migration/rotation can change original bytes.
+/// Other malformed data keeps its existing recovery behavior. Future formats
+/// are rejected by the schema/envelope guard before this known-record check.
+void _validateStoredCastling(Object? data) {
+  final pending = <Object?>[data];
+  void checkFen(String fen) {
+    try {
+      final setup = dc.Setup.parseFen(fen);
+      validateStandardCastling(setup.board, dc.Castles.fromSetup(setup));
+    } on UnsupportedCastlingSetupException {
+      rethrow;
+    } on Exception {
+      // This preflight does not replace ordinary FEN/record validation.
+    }
+  }
+
+  while (pending.isNotEmpty) {
+    final value = pending.removeLast();
+    if (value is List) {
+      pending.addAll(value);
+    } else if (value is Map) {
+      // Drill restoration owns its version guard; don't inspect future data.
+      if (value['type'] == 'endgame-drill' &&
+          value['version'] != 1 &&
+          value['version'] != 2 &&
+          value['version'] != 3) {
+        continue;
+      }
+      for (final entry in value.entries) {
+        final field = entry.value;
+        if (field is Map || field is List) {
+          if (entry.key == 'historyPrefix' && field is List) {
+            for (final fen in field.whereType<String>()) {
+              checkFen(fen);
+            }
+          } else {
+            pending.add(field);
+          }
+        } else if (field is String) {
+          if (const [
+            'fen',
+            'baseFen',
+            'currentFen',
+            'root',
+          ].contains(entry.key)) {
+            checkFen(field);
+          } else if (entry.key == 'pgn') {
+            try {
+              pg.visitPgnGames(
+                field,
+                parseMoves: false,
+                onGame: (record) {
+                  final fen = record.game.headers['FEN'];
+                  if (fen != null) checkFen(fen);
+                },
+              );
+            } on UnsupportedCastlingSetupException {
+              rethrow;
+            } on Exception {
+              /* Existing PGN validation handles malformed data. */
+            }
+          }
+        }
+      }
     }
   }
 }

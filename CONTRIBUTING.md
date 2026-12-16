@@ -1,16 +1,24 @@
 # Contributing to Mobile Maia
 
 Bug reports, documentation, translations and code contributions are welcome.
-Report a bug in the repository for the channel you are using. Search existing
-issues first; link an existing shared board discussion rather than creating a
-second hardware history. Maintainers can cross-link reports affecting both.
+Use [this repository's issues](https://github.com/Dash1971/maia-chess-android/issues)
+for every channel. Search existing issues and link shared hardware discussions
+rather than creating a second history. Use [private reporting](SECURITY.md) for
+security vulnerabilities.
 
-Substantial features are discussed and tested in
-[Preview](https://github.com/Dash1971/maia-chess-android-preview/issues) before
-Stable promotion. This does not prevent focused fixes to Stable. Security issues
-use [private reporting](SECURITY.md), not public bug reports.
+Feature work and ordinary fixes target this repository's `preview` branch.
+Stable `main` receives tested Preview changes only through an explicitly approved
+promotion. A separate Stable hotfix still needs an approved reason. The separate
+Preview repository hosts Preview build releases and historical source/discussions;
+new app development and issue tracking no longer happen there. See the
+[migration tracker](https://github.com/Dash1971/maia-chess-android/issues/139) for
+branch/build/publication setup and validation; preserve all channel release gates.
 
 ## Set up and run
+
+To build an installable Stable APK for your own phone, follow
+[Build your own Stable APK](docs/BUILD_YOUR_OWN_APK.md). The instructions below
+are for development and debug runs.
 
 Use the Flutter version/revision in the checked-out `.fvmrc` and CI, JDK 17,
 Android SDK 36, Python 3 and Git LFS. Reuse existing SDKs/caches. Before model
@@ -28,12 +36,23 @@ A source ZIP contains LFS pointers, not usable model weights. Model checks and
 provenance are documented in [MODEL_PROVENANCE.md](MODEL_PROVENANCE.md).
 
 For a connected, authorized Android device, `flutter devices` followed by
-`flutter run -d <device-id>` starts a debug build. Prefer the separate
-[Preview Dev workflow](https://github.com/Dash1971/maia-chess-android-preview/blob/main/CONTRIBUTING.md)
-for feature work so it does not overwrite a usual installation. Export important
+`flutter run -d <device-id>` starts a debug build. Channel-build consolidation
+for `preview` development is tracked in
+[the migration](https://github.com/Dash1971/maia-chess-android/issues/139).
+The branch name does not select Preview packaging. A default unflavored build
+uses Stable's package ID and can overwrite that installation. Export important
 games before using a development build with the same Android package.
 
 ## Checks
+
+README and guide-only Markdown changes use [documentation-only CI](docs/SHARED_BUILD_PROCESS.md#documentation-only-ci).
+You can check their local links without installing Flutter:
+
+```sh
+python3 -m unittest discover -s tool -p documentation_links_test.py
+```
+
+Code, tooling, app inputs and manual release runs retain the full checks below.
 
 ```sh
 flutter gen-l10n
@@ -63,5 +82,5 @@ Before opening a PR:
 - Assess a companion in the other repository for shared build/test/cleanup work.
 - Keep keys, private photos, local paths, models and bulk output out of the PR.
 
-Contributions use the [project licence](LICENSE). See [the docs index](docs/README.md)
+Contributions use the [project license](LICENSE). See [the docs index](docs/README.md)
 for feature, architecture, release and historical references.

@@ -16,38 +16,51 @@ class OpeningNames {
   }
 
   static String? identifyPositions(Iterable<String> positions) {
+    final opening = identifyOpening(positions);
+    return opening == null ? null : '${opening.eco} · ${opening.name}';
+  }
+
+  /// The deepest named position, as Lichess names a game's opening.
+  static ({String eco, String name})? identifyOpening(
+    Iterable<String> positions,
+  ) {
     for (final fen in positions.toList(growable: false).reversed) {
-      final fields = fen.split(RegExp(r'\s+'));
-      if (fields.length < 4) continue;
-      var epd = fields.take(4).join(' ');
-      if (fields[3] != '-') {
-        try {
-          // The bundled Lichess EPDs include only legally capturable en-passant
-          // targets. chess FENs also include targets after ordinary double pushes.
-          epd = dc.Chess.fromSetup(dc.Setup.parseFen(fen)).fen
-              .split(' ')
-              .take(4)
-              .join(' ');
-        } catch (_) {
-          continue;
-        }
+      final ({String eco, String name})? opening;
+      try {
+        // Position.fen uses dartchess's legal EP mode; the copied Lichess
+        // helper only removes counters from that already canonical notation.
+        final position = dc.Chess.fromSetup(dc.Setup.parseFen(fen));
+        opening = _byEpd[fenToEpd(position.fen)];
+      } catch (_) {
+        continue;
       }
-      final opening = _byEpd[epd];
-      if (opening != null) return '${opening.eco} · ${opening.name}';
+      if (opening != null) return opening;
     }
     return null;
   }
 
+  /// Plies in the longest line of the openings list; no name lies deeper.
+  static const maxPlies = 36;
+
+  static int lastNamedIndex(List<String> positions) {
+    for (var i = positions.length - 1; i >= 0; i--) {
+      try {
+        final position = dc.Chess.fromSetup(dc.Setup.parseFen(positions[i]));
+        if (_byEpd.containsKey(fenToEpd(position.fen))) return i;
+      } catch (_) {
+        continue;
+      }
+    }
+    return -1;
+  }
+
   static String? identify(List<String> moves) {
-    final game = chess.Chess();
+    dc.Position game = dc.Chess.initial;
     final positions = <String>[game.fen];
     for (final uci in moves) {
-      final candidate = game
-          .moves({'asObjects': true})
-          .cast<chess.Move>()
-          .where((move) => MaiaEncoding.uci(move) == uci)
-          .firstOrNull;
-      if (candidate == null || !game.move(candidate)) break;
+      final move = dc.Move.parse(uci);
+      if (move == null || !game.isLegal(move)) break;
+      game = game.playUnchecked(move);
       positions.add(game.fen);
     }
     return identifyPositions(positions);

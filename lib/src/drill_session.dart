@@ -212,7 +212,7 @@ List<DrillInstance> expandDrillSelections(
 List<DrillInstance> _expandLine(DrillSelection selection, Random random) {
   try {
     final start = AnalysisSession.fromPgn(selection.pgn!);
-    if (chess.Chess.fromFEN(start.positions.last).game_over) return const [];
+    if (drillPosition(start.positions.last).isGameOver) return const [];
     return [
       DrillInstance(
         selection: selection,
@@ -273,7 +273,7 @@ enum DrillEndReason {
 /// Maia for replies and applies them through [play].
 class DrillGame {
   DrillGame(this.instance)
-    : _game = chess.Chess.fromFEN(instance.start.positions.last),
+    : _position = drillPosition(instance.start.positions.last),
       positions = [...instance.start.positions],
       uciMoves = [...instance.start.uciMoves],
       sanMoves = [...instance.start.sanMoves],
@@ -283,7 +283,10 @@ class DrillGame {
 
   /// History identity; kept when the drill is extended and saved again.
   final String id = drillRecordId();
-  final chess.Chess _game;
+  dc.Position _position;
+
+  /// Positions reached in this drill, for repetition.
+  late final List<dc.Position> _played = [_position];
   final List<String> positions;
   final List<String> uciMoves;
   final List<String> sanMoves;
@@ -293,48 +296,49 @@ class DrillGame {
 
   /// Index in [positions] of the first position the player and Maia play from.
   int get startPly => instance.start.uciMoves.length;
-  String get fen => _game.fen;
+  String get fen => _position.fen;
   bool get finished => endReason != null;
-  bool get whiteToMove => _game.turn == chess.Color.WHITE;
+  bool get whiteToMove => _position.turn == dc.Side.white;
   bool get playerToMove => whiteToMove == instance.playerIsWhite;
-  bool get inCheck => _game.in_check;
-  chess.Chess get position => _game;
+  bool get inCheck => _position.isCheck;
+  dc.Position get position => _position;
 
-  List<chess.Move> get legalMoves =>
-      _game.moves({'asObjects': true}).cast<chess.Move>().toList();
+  List<dc.NormalMove> get legalMoves => standardLegalMoves(_position);
 
   /// Applies a legal UCI move for whichever side is to move. Returns null for
   /// an illegal move or a finished drill.
-  chess.Move? play(String uci) {
+  ({dc.NormalMove move, bool capture, bool check})? play(String uci) {
     if (finished) return null;
-    final normalized = normalizeDrillCastling(_game.fen, uci);
-    final move = legalMoves
-        .where((candidate) => MaiaEncoding.uci(candidate) == normalized)
-        .firstOrNull;
+    final move = drillLegalMove(_position, uci);
     if (move == null) return null;
     final playerMoved = playerToMove;
-    final san = _game.move_to_san(move);
-    _game.move(move);
+    final capture = capturedRole(_position, move) != null;
+    final normalized = standardUci(_position, move);
+    final (next, san) = _position.makeSan(move);
+    _position = next;
+    _played.add(next);
     uciMoves.add(normalized);
     sanMoves.add(san);
-    positions.add(_game.fen);
+    positions.add(next.fen);
     if (playerMoved) playerMoves++;
     endReason =
         _naturalEnd() ??
         (playerMoved && targetMoves != null && playerMoves >= targetMoves!
             ? DrillEndReason.target
             : null);
-    return move;
+    return (move: move, capture: capture, check: next.isCheck);
   }
 
   DrillEndReason? _naturalEnd() {
-    if (_game.in_checkmate) return DrillEndReason.checkmate;
-    if (_game.in_stalemate) return DrillEndReason.stalemate;
-    if (_game.insufficient_material) {
+    if (_position.isCheckmate) return DrillEndReason.checkmate;
+    if (_position.isStalemate) return DrillEndReason.stalemate;
+    if (_position.isInsufficientMaterial) {
       return DrillEndReason.insufficientMaterial;
     }
-    if (_game.in_threefold_repetition) return DrillEndReason.repetition;
-    if (_game.half_moves >= 100) return DrillEndReason.fiftyMoves;
+    if (repetitionCount(_position, _played) >= 3) {
+      return DrillEndReason.repetition;
+    }
+    if (_position.halfmoves >= 100) return DrillEndReason.fiftyMoves;
     return null;
   }
 
@@ -381,44 +385,43 @@ String drillPgn({
   required String event,
   required int elo,
 }) {
-  final replay = chess.Chess.fromFEN(startFen);
-  for (final san in sanMoves) {
-    if (!replay.move(san)) break;
+  var position = drillPosition(startFen);
+  final start = position.fen;
+  final played = <dc.Position>[position];
+  final movetext = StringBuffer();
+  for (var index = 0; index < sanMoves.length; index++) {
+    final move = position.parseSan(sanMoves[index]);
+    if (move == null) break;
+    if (position.turn == dc.Side.white) {
+      movetext.write('${position.fullmoves}. ');
+    } else if (index == 0) {
+      movetext.write('${position.fullmoves}... ');
+    }
+    movetext.write('${sanMoves[index]} ');
+    position = position.playUnchecked(move);
+    played.add(position);
   }
-  final result = naturalGameResult(replay) ?? '*';
-  replay.set_header([
-    'Event',
-    event,
-    'White',
-    playerIsWhite ? 'Player' : 'Maia $elo',
-    'Black',
-    playerIsWhite ? 'Maia $elo' : 'Player',
-    'Result',
-    result,
-  ]);
-  return replay.pgn();
+  final result = naturalGameResult(position, positions: played) ?? '*';
+  final headers = <String, String>{
+    'Event': event,
+    'White': playerIsWhite ? 'Player' : 'Maia $elo',
+    'Black': playerIsWhite ? 'Maia $elo' : 'Player',
+    'Result': result,
+    if (start != dc.kInitialFEN) 'SetUp': '1',
+    if (start != dc.kInitialFEN) 'FEN': start,
+  };
+  return [
+    for (final header in headers.entries) '[${header.key} "${header.value}"]',
+    '',
+    '$movetext$result',
+    '',
+  ].join('\n');
 }
 
 String drillRecordId() {
   final time = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
   final noise = Random().nextInt(1 << 30).toRadixString(36);
   return '$time-$noise';
-}
-
-/// Chessground may report castling as king-takes-rook; chess.dart and Maia
-/// use the king's two-square destination.
-String normalizeDrillCastling(String fen, String uci) {
-  if (uci.length != 4) return uci;
-  const castles = {
-    'e1h1': 'e1g1',
-    'e1a1': 'e1c1',
-    'e8h8': 'e8g8',
-    'e8a8': 'e8c8',
-  };
-  final replacement = castles[uci];
-  if (replacement == null) return uci;
-  final piece = chess.Chess.fromFEN(fen).get(uci.substring(0, 2));
-  return piece?.type == chess.PieceType.KING ? replacement : uci;
 }
 
 class DrillRatingEstimate {
@@ -566,17 +569,13 @@ class DrillRecord {
     final fen = startFen;
     if (fen == null) return const [];
     try {
-      final replay = chess.Chess.fromFEN(fen);
-      final result = <String>[replay.fen];
+      var position = drillPosition(fen);
+      final result = <String>[position.fen];
       for (final uci in uciMoves) {
-        final move = replay
-            .moves({'asObjects': true})
-            .cast<chess.Move>()
-            .where((candidate) => MaiaEncoding.uci(candidate) == uci)
-            .firstOrNull;
+        final move = drillLegalMove(position, uci);
         if (move == null) return const [];
-        replay.move(move);
-        result.add(replay.fen);
+        position = position.playUnchecked(move);
+        result.add(position.fen);
       }
       return List.unmodifiable(result);
     } catch (_) {
@@ -670,7 +669,7 @@ class DrillRecord {
   );
 
   String pgn({required String event}) => drillPgn(
-    startFen: startFen ?? chess.Chess.DEFAULT_POSITION,
+    startFen: startFen ?? dc.kInitialFEN,
     sanMoves: sanMoves,
     playerIsWhite: playerIsWhite,
     event: event,

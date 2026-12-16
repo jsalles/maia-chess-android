@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:chess/chess.dart' as chess;
+import 'package:dartchess/dartchess.dart' as dc;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maia_chess/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -78,7 +78,7 @@ void main() {
           final session = AnalysisSession.fromPgn(line.pgn);
           expect(session.uciMoves, isNotEmpty, reason: line.id);
           expect(
-            chess.Chess.fromFEN(session.positions.last).game_over,
+            drillPosition(session.positions.last).isGameOver,
             isFalse,
             reason: line.id,
           );
@@ -341,15 +341,13 @@ void main() {
   group('history records', () {
     DrillRecord record({String id = 'drill-1', List<String>? uci}) {
       final moves = uci ?? const ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4'];
-      final replay = chess.Chess();
+      var replay = drillPosition(dc.kInitialFEN);
       final san = <String>[];
       for (final move in moves) {
-        final legal = replay
-            .moves({'asObjects': true})
-            .cast<chess.Move>()
-            .firstWhere((candidate) => MaiaEncoding.uci(candidate) == move);
-        san.add(replay.move_to_san(legal));
-        replay.move(legal);
+        final legal = drillLegalMove(replay, move)!;
+        final (next, notation) = replay.makeSan(legal);
+        san.add(notation);
+        replay = next;
       }
       return DrillRecord(
         id: id,
@@ -357,7 +355,7 @@ void main() {
         completedAt: DateTime.utc(2026, 12, 4),
         elo: 1500,
         playerIsWhite: true,
-        startFen: chess.Chess.DEFAULT_POSITION,
+        startFen: dc.kInitialFEN,
         uciMoves: moves,
         sanMoves: san,
         startPly: 2,

@@ -380,7 +380,7 @@ class _DrillsPageState extends State<DrillsPage> {
   void _addCustom() {
     final session = _parseCustom(_customController.text);
     if (session == null ||
-        chess.Chess.fromFEN(session.positions.last).game_over) {
+        drillPosition(session.positions.last).isGameOver) {
       setState(() => _customError = l10n(context).drillCustomInvalid);
       return;
     }
@@ -399,14 +399,25 @@ class _DrillsPageState extends State<DrillsPage> {
 
   Future<void> _editCustomOnBoard() async {
     final current = _parseCustom(_customController.text);
-    final fen = await Navigator.of(context).push<String>(
+    String? chosen;
+    // The editor reports its position through callbacks; either action
+    // returns it here as the custom drill's starting position.
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => BoardEditorPage(
-          initialFen:
-              current?.positions.last ?? chess.Chess.DEFAULT_POSITION,
+        builder: (editorContext) => BoardEditorPage(
+          initialFen: current?.positions.last ?? dc.kInitialFEN,
+          onAnalyze: (position) async {
+            chosen = position.fen;
+            Navigator.of(editorContext).pop();
+          },
+          onContinue: (fen) async {
+            chosen = fen;
+            Navigator.of(editorContext).pop();
+          },
         ),
       ),
     );
+    final fen = chosen;
     if (fen == null || !mounted) return;
     setState(() {
       _customController.text = fen;
@@ -908,7 +919,7 @@ class _DrillsPageState extends State<DrillsPage> {
                 key: const ValueKey('drill-custom-board'),
                 onPressed: _editCustomOnBoard,
                 icon: const Icon(Icons.edit_outlined),
-                label: Text(l10n(context).editBoard),
+                label: Text(l10n(context).boardEditor),
               ),
               FilledButton.tonalIcon(
                 key: const ValueKey('drill-custom-add'),

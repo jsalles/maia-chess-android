@@ -1,3 +1,5 @@
+import 'fixtures/view.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -7,9 +9,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maia_chess/l10n/app_localizations.dart';
 import 'package:maia_chess/main.dart';
+import 'package:maia_chess/src/lichess/widgets/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'settings_organization_test.dart' show settingsApp, openSettings, key;
+import 'fixtures/widget_actions.dart';
 
 class _OpeningScreenshotCapture extends SamplingCapture {
   @override
@@ -21,8 +25,8 @@ class _OpeningScreenshotCapture extends SamplingCapture {
 Finder get variety => key('opening-variety-setting');
 Finder get varietySwitch =>
     find.descendant(of: variety, matching: find.byType(Switch));
-SettingsInfoSwitch varietyWidget(WidgetTester tester) =>
-    tester.widget<SettingsInfoSwitch>(variety);
+SwitchSettingTile varietyWidget(WidgetTester tester) =>
+    tester.widget<SwitchSettingTile>(variety);
 
 Future<void> setSamplingSlider(
   WidgetTester tester,
@@ -41,8 +45,7 @@ Future<void> setSamplingSlider(
 }
 
 Future<void> disposeApp(WidgetTester tester) async {
-  await tester.pumpWidget(const SizedBox.shrink());
-  await tester.pumpAndSettle();
+  await tester.pumpWidgetAndSettle(const SizedBox.shrink());
 }
 
 void main() {
@@ -64,15 +67,13 @@ void main() {
           .getSemantics(key('opening-variety-help'))
           .getSemanticsData()
           .tooltip,
-      'Max variety in opening',
+      'Help: Max variety in opening',
     );
     expect(key('opening-variety-help').hitTestable(), findsOneWidget);
-    await tester.tap(key('opening-variety-help'));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(key('opening-variety-help'));
     final strings = await AppLocalizations.delegate.load(const Locale('en'));
     expect(find.text(strings.maxOpeningVarietyHelp), findsOneWidget);
-    await tester.tap(find.text(strings.close));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(find.text(strings.close));
     expect(find.byType(AlertDialog), findsNothing);
     expect(varietyWidget(tester).value, isTrue);
     expect(tester.takeException(), isNull);
@@ -94,8 +95,7 @@ void main() {
         await setSamplingSlider(tester, sliderId, 0.5);
         expect(varietyWidget(tester).onChanged, isNotNull);
         await tester.ensureVisible(varietySwitch);
-        await tester.tap(varietySwitch);
-        await tester.pumpAndSettle();
+        await tester.tapAndSettle(varietySwitch);
         expect(varietyWidget(tester).value, isTrue);
         final prefs = await SharedPreferences.getInstance();
         expect(prefs.getBool('maxOpeningVarietyV1'), isTrue);
@@ -153,10 +153,8 @@ void main() {
     await openSettings(tester);
     expect(varietyWidget(tester).value, isFalse);
     await tester.ensureVisible(key('reset-settings-defaults'));
-    await tester.tap(key('reset-settings-defaults'));
-    await tester.pumpAndSettle();
-    await tester.tap(key('confirm-reset-settings'));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(key('reset-settings-defaults'));
+    await tester.tapAndSettle(key('confirm-reset-settings'));
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('maxOpeningVarietyV1'), isTrue);
     expect(prefs.getDouble('temperatureV2'), 1.0);
@@ -214,10 +212,7 @@ void main() {
           'temperatureV2': 1.0,
           'topPV2': 1.0,
         });
-        tester.view.physicalSize = const Size(320, 568);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+        setTestView(tester, const Size(320, 568));
         final semantics = tester.ensureSemantics();
         await tester.pumpWidget(settingsApp(locale: locale, scale: 2));
         await openSettings(tester);
@@ -228,15 +223,14 @@ void main() {
         expect(help.hitTestable(), findsOneWidget);
         expect(
           tester.getSemantics(help).getSemanticsData().tooltip,
-          strings.maxOpeningVariety,
+          '${strings.help} ${strings.maxOpeningVariety}',
         );
         expect(
           tester.getSemantics(help).id,
           isNot(tester.getSemantics(varietySwitch).id),
         );
         expect(varietyWidget(tester).onChanged, isNull);
-        await tester.tap(help);
-        await tester.pumpAndSettle();
+        await tester.tapAndSettle(help);
         expect(find.text(strings.maxOpeningVarietyHelp), findsOneWidget);
         final scrollable = find.descendant(
           of: find.byType(AlertDialog),
@@ -249,8 +243,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(state.position.pixels, greaterThan(0));
         await tester.ensureVisible(find.text(strings.close));
-        await tester.tap(find.text(strings.close));
-        await tester.pumpAndSettle();
+        await tester.tapAndSettle(find.text(strings.close));
         expect(find.byType(AlertDialog), findsNothing);
         expect(varietyWidget(tester).value, isFalse);
         expect(tester.takeException(), isNull);
@@ -262,10 +255,7 @@ void main() {
   final output = Platform.environment['MAIA_OPENING_VARIETY_SCREENSHOT_DIR'];
   if (output != null) {
     testWidgets('render opening variety setting and help', (tester) async {
-      tester.view.physicalSize = const Size(412, 892);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestView(tester, const Size(412, 892));
       final font = Platform.environment['MAIA_REPORT_FONT'];
       if (font != null) {
         final loader = FontLoader('Roboto')
@@ -311,8 +301,7 @@ void main() {
       await shot('opening-variety-default');
       await setSamplingSlider(tester, 'temperature-setting', 0.5);
       await tester.ensureVisible(varietySwitch);
-      await tester.tap(varietySwitch);
-      await tester.pumpAndSettle();
+      await tester.tapAndSettle(varietySwitch);
       await Scrollable.ensureVisible(
         tester.element(key('engine-settings-section')),
         alignment: 0,

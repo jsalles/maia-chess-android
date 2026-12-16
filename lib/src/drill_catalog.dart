@@ -227,12 +227,30 @@ String? normalizeDrillEndgameFen(String raw) {
   }
   final fen = '${fields[0]} ${fields[1]} - - 0 1';
   try {
-    AnalysisSession.validateFen(fen);
-    if (chess.Chess.fromFEN(fen).game_over) return null;
+    if (AnalysisSession.validateFen(fen).isGameOver) return null;
   } catch (_) {
     return null;
   }
   return fen;
+}
+
+dc.Position drillPosition(String fen) =>
+    dc.Chess.fromSetup(dc.Setup.parseFen(fen));
+
+/// The legal move for [uci], accepting king-takes-rook castling as sent by
+/// the board. Returns null for an illegal or malformed move.
+dc.NormalMove? drillLegalMove(dc.Position position, String uci) {
+  final dc.NormalMove requested;
+  try {
+    requested = dc.NormalMove.fromUci(uci);
+  } catch (_) {
+    return null;
+  }
+  final wanted = standardUci(position, requested);
+  for (final move in standardLegalMoves(position)) {
+    if (standardUci(position, move) == wanted) return move;
+  }
+  return null;
 }
 
 /// Language-neutral figurine label for material codes such as `BRvQ`.

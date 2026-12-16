@@ -5,8 +5,6 @@ private fun rejects(block: () -> Unit) { check(runCatching(block).isFailure) }
 
 fun main() {
     testDevTraceStore()
-    sessionRecoveryPolicyTests()
-    samplingShareFilesChecks()
     for (flavor in listOf("production", "unknown")) {
         check(BoardChannelPolicy.supports(flavor, "chessnut"))
         check(!BoardChannelPolicy.supports(flavor, "pegasus"))

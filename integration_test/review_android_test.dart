@@ -1,3 +1,9 @@
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:sound_effect/sound_effect.dart';
+
+import '../test/fixtures/saved_game.dart';
+import '../test/support/legacy_tree_fixture.dart';
+
 import 'dart:typed_data';
 import 'dart:async';
 import 'dart:io';
@@ -5,32 +11,138 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:chess/chess.dart' as chess;
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart' as dc;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:maia_chess/l10n/app_localizations.dart';
 import 'package:maia_chess/main.dart';
 
 import '../test/fixtures/variation_navigation_game.dart';
 import '../test/fixtures/electronic_board.dart';
 import '../test/fixtures/launch_game.dart';
+import '../test/fixtures/home_board_setup.dart';
 import '../test/fixtures/nested_takeback_game.dart';
 import 'fixtures/maia3_reference.dart';
 
+const bookGame = '1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Bc4 Nxe4 5. Nxe4 d5 *';
+
+Future<void> waitForBook(WidgetTester tester, bool Function() ready) async {
+  final until = DateTime.now().add(const Duration(minutes: 2));
+  while (!ready() && DateTime.now().isBefore(until)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+  }
+  expect(ready(), isTrue, reason: 'Book Android acceptance timed out');
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(
-    () => maiaEngineChannel.invokeMethod<void>('setKeepScreenOn', {
-      'enabled': true,
-    }),
-  );
-  tearDownAll(
-    () => maiaEngineChannel.invokeMethod<void>('setKeepScreenOn', {
-      'enabled': false,
-    }),
-  );
+  setUpAll(WakelockPlus.enable);
+  tearDownAll(WakelockPlus.disable);
+
+  group('Native Book review', () {
+    IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+    setUpAll(OpeningNames.load);
+    for (final quality in GameAnalysisQuality.values) {
+      testWidgets(
+        '${quality.name}: offline native Book review, count navigation and PGN export',
+        (tester) async {
+          try {
+            final source = NativeTree.fromPgn(bookGame);
+            await tester.pumpWidget(
+              MaterialApp(
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: ReviewPage(
+                  source: source,
+                  playerIsWhite: true,
+                  onHome: () => true,
+                  gameAnalysisQuality: quality,
+                  // Maia is independent of Book; Stockfish and the classifier remain real.
+                  maiaEvaluator: (_, _) async => null,
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.byTooltip('Computer analysis'));
+            await tester.pumpAndSettle();
+            await tester.ensureVisible(find.text('Run computer analysis'));
+            await tester.tap(find.text('Run computer analysis'));
+            await tester.pump();
+            await waitForBook(
+              tester,
+              () =>
+                  find
+                      .byType(MoveClassificationSummary)
+                      .evaluate()
+                      .isNotEmpty &&
+                  find
+                      .byKey(const ValueKey('cancel-computer-analysis'))
+                      .evaluate()
+                      .isEmpty,
+            );
+            expect(
+              tester
+                  .widget<MoveClassificationSummary>(
+                    find.byType(MoveClassificationSummary),
+                  )
+                  .book
+                  .lastPly,
+              10,
+            );
+            expect(
+              tester
+                  .widget<AnalysisGraph>(find.byType(AnalysisGraph))
+                  .classifications,
+              isEmpty,
+            );
+            final summary = tester.widget<MoveClassificationSummary>(
+              find.byType(MoveClassificationSummary),
+            );
+            expect(summary.book.pliesFor(true), [1, 3, 5, 7, 9]);
+            expect(summary.book.pliesFor(false), [2, 4, 6, 8, 10]);
+            await tester.tap(find.byTooltip('Share and export'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Copy PGN'));
+            await tester.pumpAndSettle();
+            final copy = (await Clipboard.getData(Clipboard.kTextPlain))!.text!;
+            final imported = NativeTree.fromPgn(copy);
+            expect(
+              PgnAnalysisAnnotations.read(imported).classifications,
+              isEmpty,
+            );
+            expect(copy, isNot(contains('Book')));
+            expect(
+              BookReview.fromPositions(
+                imported.playedNodes.map((n) => n.position.fen).toList(),
+              ).lastPly,
+              10,
+            );
+            final row = find.byKey(const ValueKey('classification-row-book'));
+            final whiteCount = find
+                .descendant(of: row, matching: find.byType(InkWell))
+                .first;
+            await tester.ensureVisible(whiteCount);
+            await tester.tap(whiteCount);
+            await tester.pumpAndSettle();
+            await tester.tap(find.byTooltip('Move list'));
+            await tester.pumpAndSettle();
+            expect(find.byType(BookReviewIcon), findsWidgets);
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+          } finally {
+            await StockfishAnalyzer.instance.close();
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 4)),
+      );
+    }
+  });
 
   testWidgets(
     'real sound bridge loads, plays, releases and reloads all clips',
@@ -66,7 +178,7 @@ void main() {
         isA<PlatformException>().having(
           (error) => error.code,
           "code",
-          "sound_load_failed",
+          "Failed to load sound",
         ),
       ),
     );
@@ -77,11 +189,19 @@ void main() {
     await sound.release();
   });
 
+  final useDevModel = appFlavor == 'dev';
   testWidgets(
-    'real Maia bridge matches official Maia-3 79M references',
+    useDevModel
+        ? 'real Maia bridge returns a typed 5M policy vector'
+        : 'real Maia bridge matches official Maia-3 79M references',
     (tester) async {
-      expect(appFlavor, isNot('dev'));
-      for (final reference in maia3ReferenceCases) {
+      // Fail closed for unknown flavors: release qualification must never
+      // accidentally run only the cheaper Dev smoke check.
+      expect(appFlavor, anyOf(isNull, '', 'stable'));
+      final references = useDevModel
+          ? maia3ReferenceCases.take(1)
+          : maia3ReferenceCases;
+      for (final reference in references) {
         final response = await MaiaInferenceQueue.predict({
           'tokens': MaiaEncoding.historicalTokens([reference.fen]),
           'selfElo': reference.selfElo,
@@ -95,8 +215,11 @@ void main() {
           isTrue,
           reason: reference.name,
         );
-        final game = chess.Chess.fromFEN(reference.fen);
-        final blackToMove = game.turn == chess.Color.BLACK;
+        // Dev deliberately ships a different model. Validate its native bridge,
+        // but reserve the 79M numerical reference comparison for Preview.
+        if (useDevModel) continue;
+        final game = dc.Chess.fromSetup(dc.Setup.parseFen(reference.fen));
+        final blackToMove = game.turn == dc.Side.black;
         for (final expected in reference.legalMoveLogits.entries) {
           final index = MaiaEncoding.moveIndex(expected.key, blackToMove);
           expect(
@@ -138,11 +261,14 @@ void main() {
     tester,
   ) async {
     final session = AnalysisSession.fromPgn(variationNavigationPgn);
-    final root = PgnVariationExporter.parseTree(session.pgn).single;
+    final root = TreeFixture.parseTree(session.pgn).single;
     final branch = root.children.singleWhere((v) => v.basePly == 30);
-    final position = chess.Chess.fromFEN(branch.baseFen);
+    dc.Position position = dc.Chess.fromSetup(
+      dc.Setup.parseFen(branch.baseFen),
+    );
     for (final san in branch.sanMoves) {
-      expect(position.move(san), isTrue);
+      expect(position.isLegal(position.parseSan(san)!), isTrue);
+      position = position.play(position.parseSan(san)!);
     }
     await tester.pumpWidget(
       MaterialApp(
@@ -196,17 +322,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('analysis-actions-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Load PGN'));
+    await tester.tap(find.text('Import PGN'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), variationNavigationPgn);
     await tester.tap(find.widgetWithText(FilledButton, 'Load'));
+    final currentReview = find.byElementPredicate(
+      (element) =>
+          element.widget is ReviewPage &&
+          ModalRoute.of(element)?.isCurrent == true,
+    );
     for (var attempt = 0; attempt < 100; attempt++) {
       await tester.pump(const Duration(milliseconds: 100));
-      final review = tester.widget<ReviewPage>(find.byType(ReviewPage));
-      if (review.sanMoves.lastOrNull == 'Ra4#') break;
+      if (currentReview.evaluate().length != 1) continue;
+      final review = tester.widget<ReviewPage>(currentReview);
+      if (review.source.mainline.sanMoves.lastOrNull == 'Ra4#') break;
     }
     expect(
-      tester.widget<ReviewPage>(find.byType(ReviewPage)).sanMoves.last,
+      tester.widget<ReviewPage>(currentReview).source.mainline.sanMoves.last,
       'Ra4#',
     );
     expect(find.text('Qc3'), findsOneWidget);
@@ -229,12 +361,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: ReviewPage(
-          positions: positions,
-          uciMoves: const ['f2f3', 'e7e5', 'g2g4', 'd8h4'],
-          sanMoves: const ['f3', 'e5', 'g4', 'Qh4#'],
+          source: NativeTree.fromPgn('1. f3 e5 2. g4 Qh4#'),
           playerIsWhite: true,
-          pgn: '1. f3 e5 2. g4 Qh4#',
-          onHome: () {},
+
+          onHome: () => true,
           maiaEvaluator: (_, _) async => null,
         ),
       ),
@@ -254,12 +384,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: ReviewPage(
-          positions: positions,
-          uciMoves: const ['f2f3', 'e7e5', 'g2g4', 'd8h4'],
-          sanMoves: const ['f3', 'e5', 'g4', 'Qh4#'],
+          source: NativeTree.fromPgn('1. f3 e5 2. g4 Qh4#'),
           playerIsWhite: true,
-          pgn: '1. f3 e5 2. g4 Qh4#',
-          onHome: () {},
+
+          onHome: () => true,
           maiaEvaluator: (_, _) async => null,
         ),
       ),
@@ -318,36 +446,27 @@ void main() {
 39. Rxb6 Rxd3+ 40. Kc2 Rxg3+ 41. Kc1 Rg1+ 42. Kd2 Rg2+
 43. Kc1 Rg1+ 44. Kd2 Rg2+ 45. Kc1 Rg1+ 1/2-1/2
 ''';
-    final loaded = chess.Chess()..load_pgn(pgn);
-    final history = loaded.getHistory({
-      'verbose': true,
-    }).cast<Map<String, dynamic>>();
-    final replay = chess.Chess();
+    final parsed = dc.PgnGame.parsePgn(pgn);
+    dc.Position replay = dc.PgnGame.startingPosition(parsed.headers);
     final positions = <String>[replay.fen];
     final uciMoves = <String>[];
     final sanMoves = <String>[];
-    for (final move in history) {
-      final from = move['from'] as String;
-      final to = move['to'] as String;
-      final promotion = move['promotion'] as String?;
-      expect(
-        replay.move({'from': from, 'to': to, 'promotion': ?promotion}),
-        isTrue,
-      );
-      uciMoves.add('$from$to${promotion ?? ''}');
-      sanMoves.add(move['san'] as String);
+    for (final node in parsed.moves.mainline()) {
+      final move = replay.parseSan(node.san);
+      expect(move, isNotNull, reason: node.san);
+      uciMoves.add(standardUci(replay, move!));
+      sanMoves.add(node.san);
+      replay = replay.play(move);
       positions.add(replay.fen);
     }
 
     await tester.pumpWidget(
       MaterialApp(
         home: ReviewPage(
-          positions: positions,
-          uciMoves: uciMoves,
-          sanMoves: sanMoves,
+          source: NativeTree.fromPgn(pgn),
           playerIsWhite: true,
-          pgn: pgn,
-          onHome: () {},
+
+          onHome: () => true,
           evaluator: (_) async => const StockfishReview(0, 'e2e4'),
         ),
       ),
@@ -379,19 +498,16 @@ void main() {
   testWidgets('checkmate evaluation rebuild survives on Android', (
     tester,
   ) async {
-    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const checkmate =
         'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
 
     await tester.pumpWidget(
       MaterialApp(
         home: ReviewPage(
-          positions: const [start, checkmate],
-          uciMoves: const ['d8h4'],
-          sanMoves: const ['Qh4#'],
+          source: NativeTree.fromPgn('1. f3 e5 2. g4 Qh4#'),
           playerIsWhite: true,
-          pgn: '1. f3 e5 2. g4 Qh4#',
-          onHome: () {},
+
+          onHome: () => true,
           evaluator: (fen) async => fen == checkmate
               ? const StockfishReview(0, '(none)', mate: -1)
               : const StockfishReview(0, 'e2e4'),
@@ -399,9 +515,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('next-move-button')));
-    await tester.pumpAndSettle();
-
+    for (var ply = 0; ply < 4; ply++) {
+      await tester.tap(find.byKey(const ValueKey('next-move-button')));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('#-1'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -414,7 +531,7 @@ void main() {
   }
 
   String? fixtureEvent(RecentSession game) =>
-      dc.PgnGame.parsePgn(game.data['pgn'] as String).headers['Event'];
+      savedGameTree(game.data).headers['Event'];
 
   Future<RecentSession> recentFixture(String event) async =>
       (await ActiveSessionStore.recent()).singleWhere(
@@ -422,7 +539,13 @@ void main() {
       );
 
   Future<void> openRecent(WidgetTester tester, String id) async {
-    final recent = find.text('Recent games');
+    final recent = find.byKey(const ValueKey('home-recent-games'));
+    await waitFor(
+      tester,
+      () =>
+          recent.evaluate().isNotEmpty &&
+          tester.widget<ButtonStyleButton>(recent).onPressed != null,
+    );
     await tester.ensureVisible(recent);
     await tester.tap(recent);
     final tile = find.byKey(ValueKey('recent-game-$id'));
@@ -476,14 +599,18 @@ void main() {
         tester,
         () => find.text('Recent games').evaluate().isNotEmpty,
       );
+      await openHomeBoardSetup(tester);
+      expect(find.byKey(const ValueKey('chessnut-setup-status')), findsNothing);
       expect(
-        tester
-            .widget<SwitchListTile>(
-              find.byKey(const ValueKey('home-chessnut-toggle')),
-            )
-            .value,
-        isFalse,
+        find.byKey(const ValueKey('home-board-play-in-app')),
+        findsNothing,
       );
+      expect(
+        find.widgetWithText(OutlinedButton, 'Connect board'),
+        findsOneWidget,
+      );
+      expect(board.connects, 0);
+      await closeHomeBoardSetup(tester);
       // Selecting another completed record must not inherit the old result-dialog flag.
       await openRecent(
         tester,
@@ -529,6 +656,13 @@ void main() {
       );
       await tester.tap(find.text('Play in app'));
       await tester.pumpAndSettle();
+      await waitFor(
+        tester,
+        () => tester
+            .widget<cg.Chessboard>(find.byType(cg.Chessboard))
+            .controller
+            .interactive,
+      );
       final screenBoard = tester.widget<cg.Chessboard>(
         find.byType(cg.Chessboard),
       );
@@ -546,18 +680,18 @@ void main() {
       );
       for (var i = 0; i < 100; i++) {
         await tester.pump(const Duration(milliseconds: 100));
-        if (((await ActiveSessionStore.load())?['uciMoves'] as List?)?.length ==
-            4) {
+        final checkpoint = await loadActiveSession();
+        if (checkpoint != null && savedGameMoves(checkpoint).length == 4) {
           break;
         }
       }
-      final saved = (await ActiveSessionStore.load())!;
-      expect(saved['uciMoves'], hasLength(4));
-      expect((saved['uciMoves'] as List).take(3), ['e2e4', 'e7e5', 'g1f3']);
+      final saved = (await loadActiveSession())!;
+      expect(savedGameMoves(saved), hasLength(4));
+      expect(savedGameMoves(saved).take(3), ['e2e4', 'e7e5', 'g1f3']);
       expect(saved['electronicBoard'], isNull);
       await tester.tap(find.byKey(const ValueKey('game-home-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.tap(find.widgetWithText(TextButton, 'Yes'));
       await waitFor(
         tester,
         () => find.text('Recent games').evaluate().isNotEmpty,
@@ -570,7 +704,12 @@ void main() {
       await openRecent(tester, before.id);
       await waitFor(
         tester,
-        () => find.byType(cg.Chessboard).evaluate().isNotEmpty,
+        () =>
+            find.byType(cg.Chessboard).evaluate().isNotEmpty &&
+            tester
+                .widget<cg.Chessboard>(find.byType(cg.Chessboard))
+                .controller
+                .interactive,
       );
       expect(
         find.byKey(const ValueKey('chessnut-status-banner')),
@@ -590,15 +729,17 @@ void main() {
       await board.close();
     },
   );
-  testWidgets('Android restores and exports legacy pawn-position variations', (
+  testWidgets('Android opens and exports legacy pawn-position variations', (
     tester,
   ) async {
     await ActiveSessionStore.clear();
-    final session = AnalysisSession.fromPgn('1. e4 e5 1-0');
+    final session = AnalysisSession.fromPgn(
+      '[Event "Android legacy variations"]\n1. e4 e5 1-0',
+    );
     await ActiveSessionStore.save({
       ...gameRecord(pgn: session.pgn, result: '1-0'),
       'variations': [
-        RecordedVariation(
+        LegacyVariation(
           basePly: 1,
           baseFen: dc.Chess.fromSetup(dc.Setup.parseFen(session.positions[1]))
               .fen,
@@ -612,12 +753,16 @@ void main() {
       ],
     });
     await tester.pumpWidget(const MaterialApp(home: GamePage()));
+    await openRecent(
+      tester,
+      (await recentFixture('Android legacy variations')).id,
+    );
     await waitFor(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty);
     Navigator.of(tester.element(find.byType(AlertDialog))).pop();
     await tester.pumpAndSettle();
-    final saved = (await ActiveSessionStore.load())!;
-    expect(saved['pgn'], contains('Android legacy note'));
-    final root = PgnVariationExporter.parseTree(saved['pgn'] as String).single;
+    final saved = (await loadActiveSession())!;
+    expect(savedGamePgn(saved), contains('Android legacy note'));
+    final root = TreeFixture.parseTree(savedGamePgn(saved)).single;
     expect(root.sanMoves, ['e4', 'e5']);
     expect(root.children.single.sanMoves, ['c5', 'Nf3']);
     await tester.tap(find.byKey(const ValueKey('game-share-menu')));
@@ -625,7 +770,7 @@ void main() {
     await tester.tap(find.text('Copy PGN'));
     await tester.pumpAndSettle();
     final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-    expect(clipboard!.text, saved['pgn']);
+    expect(clipboard!.text, savedGamePgn(saved));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -649,6 +794,10 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(home: GamePage(maiaEvaluator: maia.call)),
         );
+        await openRecent(
+          tester,
+          (await recentFixture('Nested takeback regression')).id,
+        );
         await waitFor(
           tester,
           () => find.byType(cg.Chessboard).evaluate().isNotEmpty,
@@ -667,11 +816,17 @@ void main() {
         for (var ply = 0; ply < 23; ply++) {
           parent = parent.children.first;
         }
+        // Native children share the replayed Qxe7 prefix. The actual
+        // divergence is the new Kg2 versus the retained Qe2 continuation.
+        expect(parent.children, hasLength(1));
+        expect(parent.children.single.data.san, 'Qxe7');
+        parent = parent.children.single;
         expect(parent.children, hasLength(2));
+        expect(parent.children.first.data.san, 'Kg2');
         final branch = parent.children[1];
         expect(
           [branch.data.san, ...branch.mainline().map((n) => n.san)],
-          ['Qxe7', 'Qe2', 'Qd7', 'Qe3'],
+          ['Qe2', 'Qd7', 'Qe3'],
         );
         expect(RegExp('Queen note').allMatches(pgn), hasLength(1));
         expect(RegExp('Reply note').allMatches(pgn), hasLength(1));
@@ -680,22 +835,22 @@ void main() {
       await open();
       await action('Takeback');
       await action('Takeback');
-      expect((await ActiveSessionStore.load())!['uciMoves'], hasLength(23));
+      expect(savedGameMoves((await loadActiveSession())!), hasLength(23));
       boardOf(tester).onMove!(dc.NormalMove.fromUci('d8e7'));
       await waitFor(tester, () => maia.requests.isNotEmpty);
       maia.reply('g1g2');
       await tester.pumpAndSettle();
-      final before = (await ActiveSessionStore.load())!;
-      checkLine(before['pgn'] as String);
+      final before = (await loadActiveSession())!;
+      checkLine(savedGamePgn(before));
       for (var visit = 0; visit < 3; visit++) {
         await action('Analysis Board');
         await waitForRealEvaluation(tester);
         Navigator.of(tester.element(find.byType(ReviewPage))).pop();
         await tester.pumpAndSettle();
-        final saved = (await ActiveSessionStore.load())!;
-        checkLine(saved['pgn'] as String);
-        expect(saved['pgn'], before['pgn']);
-        expect(saved['uciMoves'], before['uciMoves']);
+        final saved = (await loadActiveSession())!;
+        checkLine(savedGamePgn(saved));
+        expect(savedGamePgn(saved), savedGamePgn(before));
+        expect(savedGameMoves(saved), savedGameMoves(before));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
         await open();
@@ -705,7 +860,7 @@ void main() {
       await tester.tap(find.text('Copy PGN'));
       await tester.pumpAndSettle();
       final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-      expect(clipboard?.text, before['pgn']);
+      expect(clipboard?.text, savedGamePgn(before));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -749,6 +904,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(home: GamePage(clockFactory: () => TestClock(0))),
         );
+        await openRecent(tester, (await recentFixture('Launch $name')).id);
         await waitFor(
           tester,
           () => find.byType(AlertDialog).evaluate().isNotEmpty,
@@ -775,11 +931,27 @@ void main() {
         await tester.pumpAndSettle();
         if (session.uciMoves.isNotEmpty) {
           expect(
-            tester.widget<Text>(find.byKey(const ValueKey('white-clock'))).data,
+            tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byKey(const ValueKey('white-clock')),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .textSpan!
+                .toPlainText(),
             '1:00',
           );
           expect(
-            tester.widget<Text>(find.byKey(const ValueKey('black-clock'))).data,
+            tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byKey(const ValueKey('black-clock')),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .textSpan!
+                .toPlainText(),
             '1:00',
           );
         }
@@ -788,25 +960,33 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          tester.widget<Text>(find.byKey(const ValueKey('black-clock'))).data,
-          name == 'timeout' ? '0:00.0' : '0:56',
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byKey(const ValueKey('black-clock')),
+                  matching: find.byType(Text),
+                ),
+              )
+              .textSpan!
+              .toPlainText(),
+          name == 'timeout' ? '0:00.00' : '0:56',
         );
         await tester.tap(find.byKey(const ValueKey('game-share-menu')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Copy PGN'));
         await tester.pumpAndSettle();
         final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-        expect(clipboard!.text, before.data['pgn']);
+        expect(clipboard!.text, savedGamePgn(before.data));
         await tester.tap(find.byTooltip('New game'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('New game'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Start new game'));
+        await tester.tap(find.widgetWithText(FilledButton, 'New game'));
         await waitFor(
           tester,
-          () => find.byTooltip('Reset game').evaluate().isNotEmpty,
+          () => find.byTooltip('Reset').evaluate().isNotEmpty,
         );
         final after = (await ActiveSessionStore.recent()).singleWhere(
           (record) => record.id == before.id,
@@ -821,7 +1001,7 @@ void main() {
         ]) {
           expect(after.data[field], before.data[field], reason: '$name $field');
         }
-        expect((await ActiveSessionStore.load())!['uciMoves'], isEmpty);
+        expect(savedGameMoves((await loadActiveSession())!), isEmpty);
         await disposeGame(tester);
       }
     },
@@ -845,7 +1025,7 @@ void main() {
         () => find.text('Recent games').evaluate().isNotEmpty,
       );
       await openRecent(tester, old.id);
-      await tester.tap(find.byTooltip('Reset game'));
+      await tester.tap(find.byTooltip('Reset'));
       await tester.pumpAndSettle();
       expect(
         find.text('This game will be permanently erased.'),
@@ -857,12 +1037,12 @@ void main() {
         (await ActiveSessionStore.recent()).any((game) => game.id == old.id),
         true,
       );
-      await tester.tap(find.byTooltip('Reset game'));
+      await tester.tap(find.byTooltip('Reset'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
       await waitFor(
         tester,
-        () => boardOf(tester).controller.fen == chess.Chess.DEFAULT_POSITION,
+        () => boardOf(tester).controller.fen == dc.kInitialFEN,
       );
       expect(
         (await ActiveSessionStore.recent()).any((game) => game.id == old.id),
@@ -887,7 +1067,7 @@ void main() {
       await prefs.setBool('premovePenalty', true);
       await prefs.setBool('humanTiming', false);
       final releaseReply = Completer<void>();
-      var requests = 0;
+      var nextTurnRequested = false;
       await ActiveSessionStore.save(
         gameRecord(
           playerWhite: false,
@@ -902,8 +1082,12 @@ void main() {
           home: GamePage(
             clockFactory: () => TestClock(17),
             maiaEvaluator: (positions, elo) async {
-              requests++;
-              if (requests > 1) return Completer<Float32List>().future;
+              // Focus restoration can restart the same initial request. Hold
+              // the next turn by position, not by invocation count.
+              if (positions.length > 1) {
+                nextTurnRequested = true;
+                return Completer<Float32List>().future;
+              }
               final policy = await MaiaInferenceQueue.predict({
                 'tokens': MaiaEncoding.historicalTokens(positions),
                 'selfElo': elo,
@@ -915,28 +1099,35 @@ void main() {
           ),
         ),
       );
+      await openRecent(
+        tester,
+        (await recentFixture('Launch real premoves')).id,
+      );
       await waitFor(
         tester,
         () => find.byType(cg.Chessboard).evaluate().isNotEmpty,
       );
+      await waitFor(tester, () => boardOf(tester).controller.interactive);
       await queueMove(tester, 'g8f6');
       await queueMove(tester, 'f6g4');
       expect(find.byKey(const ValueKey('premove-queue')), findsOneWidget);
       releaseReply.complete();
-      await waitFor(tester, () => requests == 2);
+      await waitFor(tester, () => nextTurnRequested);
       Map<String, dynamic>? saved;
       for (var i = 0; i < 100; i++) {
         await tester.pump(const Duration(milliseconds: 100));
-        saved = await ActiveSessionStore.load();
-        if ((saved?['uciMoves'] as List?)?.length == 2) break;
+        saved = await loadActiveSession();
+        if (saved != null && savedGameMoves(saved).length == 2) break;
       }
-      expect((saved!['uciMoves'] as List).last, 'g8f6');
-      expect((saved['clockHistory'] as List).last, [6983, 6900]);
-      final pgn = dc.PgnGame.parsePgn(saved['pgn'] as String);
+      expect(savedGameMoves(saved!).last, 'g8f6');
+      // Normal play's first move is free and earns no increment; the human
+      // premove still pays the approved 100 ms charge and earns its increment.
+      expect((saved['clockHistory'] as List).last, [5000, 6900]);
+      final pgn = dc.PgnGame.parsePgn(savedGamePgn(saved));
       expect(pgn.headers['TimeControl'], '180+2');
       expect(
-        pgn.moves.mainline().last.comments,
-        contains('[%clk 0:00:06.900]'),
+        dc.PgnComment.fromPgn(pgn.moves.mainline().last.comments!.single).clock,
+        const Duration(milliseconds: 6900),
       );
       await tester.tap(find.byKey(const ValueKey('cancel-premoves')));
       await tester.pumpAndSettle();
@@ -969,7 +1160,9 @@ void main() {
       await store.save(second);
       final secondId = (await store.recent()).first.id;
       await store.open(firstId);
-      final obstruction = Directory('${directory.path}/active.json.pending');
+      // A folder in place of the live-game file makes the next save fail.
+      await File('${directory.path}/active.json').delete();
+      final obstruction = Directory('${directory.path}/active.json');
       await obstruction.create();
       Map<String, dynamic>? selected;
       var attempts = 0;
@@ -1007,7 +1200,7 @@ void main() {
             find.byKey(ValueKey('recent-game-$secondId')).evaluate().isNotEmpty,
       );
       expect(
-        find.widgetWithText(ListTile, 'Player — Maia 1600'),
+        find.widgetWithText(ListTile, 'vs Maia 1600'),
         findsNWidgets(2),
       );
       await tester.tap(find.byKey(ValueKey('recent-game-$secondId')));

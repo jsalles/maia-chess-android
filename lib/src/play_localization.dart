@@ -4,6 +4,8 @@ part of '../main.dart';
 enum _PlayMessage {
   chessnutBluetoothUnavailable,
   chessnutPermissionPending,
+  boardPermissionSettings,
+  boardNoResults,
   chessnutBluetoothDisabled,
   chooseSettings,
   gameRestored,
@@ -33,6 +35,12 @@ enum _PlayMessage {
   checkmateMaiaWins,
   checkmateYouWin,
   drawResult,
+  stalemate,
+  insufficientMaterial,
+  fiftyMoveRule,
+  threefoldRepetition,
+  seventyFiveMoveRule,
+  fivefoldRepetition,
   drawByAgreement,
   youWin,
   maiaWins,
@@ -43,64 +51,20 @@ enum _PlayMessage {
   youResigned,
   moveTakenBack,
   maiaIsThinking,
-  maiaErrorPleaseRetry;
-
-  String get legacy => switch (this) {
-    _PlayMessage.connectingChessnut => 'Connecting to Chessnut…',
-    _PlayMessage.chessnutBluetoothDisabled =>
-      'Turn on Bluetooth, then reconnect Chessnut.',
-    _PlayMessage.chessnutPermissionPending =>
-      'Allow Bluetooth permissions, then reconnect Chessnut.',
-    _PlayMessage.chessnutBluetoothUnavailable =>
-      'Bluetooth is unavailable on this device.',
-    _PlayMessage.chooseSettings => 'Choose your settings and start a game.',
-    _PlayMessage.gameRestored => 'Game restored.',
-    _PlayMessage.reconnectChessnut => 'Reconnect Chessnut to continue.',
-    _PlayMessage.chessnutConnectionError => 'Chessnut connection error.',
-    _PlayMessage.searchingChessnut => 'Searching for Chessnut…',
-    _PlayMessage.couldNotConnectChessnut => 'Could not connect Chessnut.',
-    _PlayMessage.chessnutAndroidOnly =>
-      'Chessnut support is available on Android.',
-    _PlayMessage.chessnutIsDisconnected => 'Chessnut is disconnected.',
-    _PlayMessage.yourMove => 'Your move.',
-    _PlayMessage.yourMoveChessnut => 'Your move on Chessnut.',
-    _PlayMessage.chessnutReady => 'Chessnut is ready.',
-    _PlayMessage.chessnutStartingPosition =>
-      'Set up the standard starting position on Chessnut.',
-    _PlayMessage.takebackCompleteYourMove =>
-      'Takeback complete. Your move on Chessnut.',
-    _PlayMessage.takebackCompleteThinking =>
-      'Takeback complete. Maia is thinking…',
-    _PlayMessage.restoreLitSquares =>
-      'Takeback: restore the lit squares on Chessnut.',
-    _PlayMessage.completeMaiaLitMove => 'Complete Maia’s lit move on Chessnut.',
-    _PlayMessage.illegalChessnutPosition =>
-      'That position is not a legal move. Correct the lit squares.',
-    _PlayMessage.completeYourChessnutMove => 'Complete your move on Chessnut.',
-    _PlayMessage.connectChessnutFirst => 'Connect Chessnut before starting.',
-    _PlayMessage.gameInProgress => 'Game in progress.',
-    _PlayMessage.timeoutInsufficientMaterial =>
-      'Draw — timeout against insufficient material.',
-    _PlayMessage.whiteOutOfTime => 'White ran out of time.',
-    _PlayMessage.blackOutOfTime => 'Black ran out of time.',
-    _PlayMessage.makeMaiaLitMove => 'Make Maia’s lit move on Chessnut.',
-    _PlayMessage.checkmateMaiaWins => 'Checkmate — Maia wins.',
-    _PlayMessage.checkmateYouWin => 'Checkmate — you win!',
-    _PlayMessage.drawResult => 'Draw.',
-    _PlayMessage.drawByAgreement => 'Draw by agreement.',
-    _PlayMessage.youWin => 'You win.',
-    _PlayMessage.maiaWins => 'Maia wins.',
-    _PlayMessage.gameEnded => 'Game ended.',
-    _PlayMessage.consideringDraw => 'Maia is considering the draw offer…',
-    _PlayMessage.maiaDeclinedDraw => 'Maia declined the draw.',
-    _PlayMessage.couldNotEvaluateDraw => 'Could not evaluate the draw offer.',
-    _PlayMessage.youResigned => 'You resigned — Maia wins.',
-    _PlayMessage.moveTakenBack => 'Move taken back. Your move.',
-    _PlayMessage.maiaIsThinking => 'Maia is thinking…',
-    _PlayMessage.maiaErrorPleaseRetry => 'Maia error. Please retry.',
-  };
+  maiaErrorPleaseRetry,
+  drillSaved,
+  drillPositionUnavailable,
+  premoveLimit,
+  invalidPosition,
+  gameSaveFailed,
+  savedPositionRecoveryLimited;
 
   String text(BuildContext context) => switch (this) {
+    _PlayMessage.gameSaveFailed => l10n(context).gameSaveFailed,
+    _PlayMessage.savedPositionRecoveryLimited => l10n(
+      context,
+    ).savedPositionRecoveryLimited,
+    _PlayMessage.invalidPosition => l10n(context).invalidPosition,
     _PlayMessage.connectingChessnut => l10n(context).connectingChessnut,
     _PlayMessage.chessnutBluetoothDisabled => l10n(
       context,
@@ -108,6 +72,10 @@ enum _PlayMessage {
     _PlayMessage.chessnutPermissionPending => l10n(
       context,
     ).chessnutPermissionPending,
+    _PlayMessage.boardPermissionSettings => l10n(
+      context,
+    ).boardPermissionSettings,
+    _PlayMessage.boardNoResults => l10n(context).boardNoResults,
     _PlayMessage.chessnutBluetoothUnavailable => l10n(
       context,
     ).chessnutBluetoothUnavailable,
@@ -153,11 +121,23 @@ enum _PlayMessage {
     _PlayMessage.makeMaiaLitMove => l10n(context).makeMaiaLitMove,
     _PlayMessage.checkmateMaiaWins => l10n(context).checkmateMaiaWins,
     _PlayMessage.checkmateYouWin => l10n(context).checkmateYouWin,
+    _PlayMessage.stalemate =>
+      '${l10n(context).stalemate} • ${l10n(context).drawResult}',
+    _PlayMessage.insufficientMaterial =>
+      '${l10n(context).insufficientMaterial} • ${l10n(context).drawResult}',
+    _PlayMessage.fiftyMoveRule =>
+      '${l10n(context).fiftyMovesWithoutProgress} • ${l10n(context).drawResult}',
+    _PlayMessage.threefoldRepetition =>
+      '${l10n(context).threefoldRepetition} • ${l10n(context).drawResult}',
+    _PlayMessage.seventyFiveMoveRule =>
+      '${l10n(context).seventyFiveMoveRule} • ${l10n(context).drawResult}',
+    _PlayMessage.fivefoldRepetition =>
+      '${l10n(context).fivefoldRepetition} • ${l10n(context).drawResult}',
     _PlayMessage.drawResult => l10n(context).drawResult,
     _PlayMessage.drawByAgreement => l10n(context).drawByAgreement,
     _PlayMessage.youWin => l10n(context).youWin,
     _PlayMessage.maiaWins => l10n(context).maiaWins,
-    _PlayMessage.gameEnded => l10n(context).gameEnded,
+    _PlayMessage.gameEnded => l10n(context).gameOver,
     _PlayMessage.consideringDraw => l10n(context).consideringDraw,
     _PlayMessage.maiaDeclinedDraw => l10n(context).maiaDeclinedDraw,
     _PlayMessage.couldNotEvaluateDraw => l10n(context).couldNotEvaluateDraw,
@@ -165,20 +145,30 @@ enum _PlayMessage {
     _PlayMessage.moveTakenBack => l10n(context).moveTakenBack,
     _PlayMessage.maiaIsThinking => l10n(context).maiaIsThinking,
     _PlayMessage.maiaErrorPleaseRetry => l10n(context).maiaErrorPleaseRetry,
+    _PlayMessage.drillSaved => l10n(context).drillSaved,
+    _PlayMessage.premoveLimit => l10n(context).premoveLimit,
+    _PlayMessage.drillPositionUnavailable => l10n(
+      context,
+    ).drillPositionUnavailable,
   };
 
   static _PlayMessage fromPlatformError(String code) => switch (code) {
     'bluetooth_unavailable' => _PlayMessage.chessnutBluetoothUnavailable,
-    'permission_pending' => _PlayMessage.chessnutPermissionPending,
+    'permission_pending' ||
+    'permission_denied' ||
+    'bluetooth_permission_denied' ||
+    'permission_revoked' => _PlayMessage.chessnutPermissionPending,
+    'permission_denied_permanently' => _PlayMessage.boardPermissionSettings,
+    'no_results' => _PlayMessage.boardNoResults,
     'bluetooth_disabled' => _PlayMessage.chessnutBluetoothDisabled,
     _ => _PlayMessage.couldNotConnectChessnut,
   };
 
-  static _PlayMessage restore(Object? saved) {
+  static _PlayMessage? restore(Object? saved) {
     for (final message in values) {
-      if (saved == message.name || saved == message.legacy) return message;
+      if (saved == message.name) return message;
     }
-    return _PlayMessage.gameRestored;
+    return null;
   }
 
   static _PlayMessage fromConnection(
@@ -220,14 +210,5 @@ String localizedAnalysisQualityDescription(
   GameAnalysisQuality quality,
 ) => l10n(context).analysisQualityDetails(
   displayNumber(context, quality.depth),
-  displayNumber(
-    context,
-    quality.moveTimeMs / 1000,
-    decimalDigits: quality.moveTimeMs % 1000 == 0 ? 0 : 1,
-  ),
-  displayNumber(context, switch (quality) {
-    GameAnalysisQuality.fast => 3,
-    GameAnalysisQuality.balanced => 6,
-    GameAnalysisQuality.thorough => 9,
-  }),
+  quality.moveTimeMs / 1000,
 );

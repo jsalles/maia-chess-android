@@ -1,5 +1,5 @@
-import 'dart:convert';
-import 'dart:io';
+import 'fixtures/view.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:chessground/chessground.dart' as cg;
@@ -9,10 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:maia_chess/main.dart';
 import 'package:maia_chess/l10n/app_localizations.dart';
 
+import 'fixtures/widget_actions.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   BoardPreferencesController controller() =>
-      BoardPreferencesController(read: () async => null, write: (_) async {});
+      BoardPreferencesController(write: (_) async {});
   Widget app(
     BoardPreferencesController preferences,
     Widget home, {
@@ -36,7 +38,7 @@ void main() {
   );
 
   test(
-    'approved catalogue is explicit and unknown or restricted IDs fall back',
+    'approved catalog is explicit and unknown or restricted IDs fall back',
     () {
       expect(BoardDesign.values.length, 25);
       expect(PieceDesign.values.length, 16);
@@ -62,25 +64,57 @@ void main() {
     },
   );
 
+  for (final pieceSets in [false, true]) {
+    testWidgets(
+      'the ${pieceSets ? 'piece' : 'board'} picker decodes artwork at the size shown',
+      (tester) async {
+        await tester.pumpWidgetAndSettle(
+          app(controller(), BoardStylePicker(pieceSets: pieceSets)),
+        );
+        final images = tester.widgetList<Image>(find.byType(Image)).toList();
+        expect(images, isNotEmpty);
+        for (final image in images) {
+          expect(image.image, isA<ResizeImage>());
+          final resize = image.image as ResizeImage;
+          // Every board file is 800 px or larger.
+          expect(resize.width ?? resize.height, lessThan(800));
+        }
+      },
+    );
+  }
+
   testWidgets('every approved piece and board asset is available offline', (
     tester,
   ) async {
-    final manifest = jsonDecode(
-      File('docs/board-style-assets.json').readAsStringSync(),
-    ) as Map;
-    final paths = (manifest['files'] as List)
-        .cast<Map>()
-        .where((f) => (f['path'] as String).startsWith('assets/'))
-        .map((f) => f['path'] as String)
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final paths = manifest
+        .listAssets()
+        .where((path) => path.startsWith('packages/chessground/assets/'))
         .toSet();
+    expect(paths, isNotEmpty);
     for (final path in paths) {
-      final bytes = await rootBundle.load('packages/chessground/$path');
+      final bytes = await rootBundle.load(path);
       expect(bytes.lengthInBytes, greaterThan(0));
+      for (final variant in manifest.getAssetVariants(path)!) {
+        final bytes = await rootBundle.load(variant.key);
+        expect(bytes.lengthInBytes, greaterThan(0));
+      }
     }
     for (final pieces in PieceDesign.values) {
       expect(pieces.assets.length, 12);
       for (final image in pieces.assets.values) {
-        expect(paths, contains(image.assetName));
+        expect(paths, contains(image.keyName));
+      }
+    }
+    for (final board in BoardDesign.values) {
+      for (final background in [
+        board.scheme.background,
+        board.scheme.whiteCoordBackground,
+        board.scheme.blackCoordBackground,
+      ]) {
+        if (background is cg.ImageChessboardBackground) {
+          expect(paths, contains(background.image.keyName));
+        }
       }
     }
   });
@@ -88,13 +122,10 @@ void main() {
   testWidgets(
     'board and piece selectors preserve each other and expose selected semantics',
     (tester) async {
-      tester.view.physicalSize = const Size(390, 1000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestView(tester, const Size(390, 1000));
       final prefs = controller();
       addTearDown(prefs.dispose);
-      await tester.pumpWidget(
+      await tester.pumpWidgetAndSettle(
         app(
           prefs,
           const Scaffold(
@@ -102,15 +133,14 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('board-design-selector')));
-      await tester.pumpAndSettle();
+      await tester.tapAndSettle(
+        find.byKey(const ValueKey('board-design-selector')),
+      );
       await tester.ensureVisible(
         find.byKey(const ValueKey('style-board-blue')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('style-board-blue')));
-      await tester.pumpAndSettle();
+      await tester.tapAndSettle(find.byKey(const ValueKey('style-board-blue')));
       expect(prefs.value.board, BoardDesign.blue);
       expect(prefs.value.pieces, PieceDesign.cburnett);
       final semantics = tester.ensureSemantics();
@@ -123,16 +153,16 @@ void main() {
         ui.Tristate.isTrue,
       );
       semantics.dispose();
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('board-piece-selector')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('style-pieces-merida')));
-      await tester.pumpAndSettle();
+      await tester.tapAndSettle(find.text('Done'));
+      await tester.tapAndSettle(
+        find.byKey(const ValueKey('board-piece-selector')),
+      );
+      await tester.tapAndSettle(
+        find.byKey(const ValueKey('style-pieces-merida')),
+      );
       expect(prefs.value.board, BoardDesign.blue);
       expect(prefs.value.pieces, PieceDesign.merida);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
+      await tester.tapAndSettle(find.text('Done'));
       expect(find.text('Blue'), findsOneWidget);
       expect(find.text('Merida'), findsOneWidget);
     },
@@ -151,7 +181,7 @@ void main() {
           tester.view.physicalSize = size;
           for (final brightness in Brightness.values) {
             for (final pieces in [false, true]) {
-              await tester.pumpWidget(
+              await tester.pumpWidgetAndSettle(
                 app(
                   prefs,
                   BoardStylePicker(pieceSets: pieces),
@@ -160,7 +190,6 @@ void main() {
                   brightness: brightness,
                 ),
               );
-              await tester.pumpAndSettle();
               await tester.drag(
                 find.byType(CustomScrollView),
                 const Offset(0, -500),
@@ -186,13 +215,15 @@ void main() {
         coordinates: false,
       ),
     );
-    await tester.pumpWidget(
+    await tester.pumpWidgetAndSettle(
       app(
         prefs,
-        const BoardEditorPage(initialFen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1'),
+        BoardEditorPage(
+          onAnalyze: (_) async {},
+          initialFen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1',
+        ),
       ),
     );
-    await tester.pumpAndSettle();
     final settings = tester
         .widget<cg.ChessboardEditor>(find.byType(cg.ChessboardEditor))
         .settings;
@@ -218,7 +249,7 @@ void main() {
       cg.ChessgroundImages.instance.clear();
       final prefs = controller();
       addTearDown(prefs.dispose);
-      await tester.pumpWidget(
+      await tester.pumpWidgetAndSettle(
         app(
           prefs,
           Builder(
@@ -228,7 +259,6 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
       final watch = Stopwatch()..start();
       var peak = 0;
       for (final pieces in PieceDesign.values) {
@@ -251,8 +281,7 @@ void main() {
       print(
         'BOARD_STYLE_LOAD ${PieceDesign.values.length} sets: ${watch.elapsedMilliseconds} ms, peak retained RGBA bytes $peak at widget runner DPR 1',
       );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
+      await tester.pumpWidgetAndSettle(const SizedBox.shrink());
     },
   );
   testWidgets('textured highlight images survive independent aid changes', (
@@ -261,7 +290,7 @@ void main() {
     final prefs = controller();
     addTearDown(prefs.dispose);
     await prefs.select(const BoardPreferences(board: BoardDesign.horsey));
-    await tester.pumpWidget(
+    await tester.pumpWidgetAndSettle(
       app(
         prefs,
         Builder(
@@ -271,7 +300,6 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
     final scheme = BoardDesign.horsey.scheme;
     final cache = cg.ChessgroundImages.instance;
     // Prime both fixtures before changing preferences. The static preview
@@ -293,7 +321,6 @@ void main() {
     expect(cache.get(scheme.selected.image!), same(selected));
     expect(cache.get(scheme.lastMove.image!), same(lastMove));
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
+    await tester.pumpWidgetAndSettle(const SizedBox.shrink());
   });
 }

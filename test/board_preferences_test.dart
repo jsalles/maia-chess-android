@@ -1,3 +1,5 @@
+import 'fixtures/view.dart';
+
 // Inspect Chessground's real highlight notifier to verify selection survival.
 // ignore_for_file: invalid_use_of_internal_member
 import 'dart:async';
@@ -8,8 +10,11 @@ import 'package:dartchess/dartchess.dart' as dc;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maia_chess/main.dart';
+import 'package:maia_chess/src/lichess/widgets/settings.dart';
 import 'package:maia_chess/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fixtures/widget_actions.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,8 +38,13 @@ void main() {
   });
 
   test('preferences round-trip through storage and reset', () async {
-    final first = BoardPreferencesController();
-    await first.initialize();
+    Future<BoardPreferencesController> load() async =>
+        BoardPreferencesController(
+          stored: (await SharedPreferences.getInstance()).get(
+            boardPreferenceKey,
+          ),
+        );
+    final first = await load();
     final choice = const BoardPreferences(
       coordinates: false,
       legalMoves: false,
@@ -45,44 +55,32 @@ void main() {
     );
     await first.select(choice);
     first.dispose();
-    final second = BoardPreferencesController();
-    await second.initialize();
+    final second = await load();
     expect(second.value.encode(), choice.encode());
     await second.select(const BoardPreferences());
-    final third = BoardPreferencesController();
-    await third.initialize();
+    final third = await load();
     expect(third.value.encode(), const BoardPreferences().encode());
     second.dispose();
     third.dispose();
   });
 
-  test(
-    'late initialization and queued writes cannot override newer choices',
-    () async {
-      final read = Completer<Object?>();
-      final gate = Completer<void>();
-      final written = <String>[];
-      final controller = BoardPreferencesController(
-        read: () => read.future,
-        write: (value) async {
-          if (written.isEmpty) await gate.future;
-          written.add(value);
-        },
-      );
-      final initializing = controller.initialize();
-      final first = controller.select(
-        const BoardPreferences(coordinates: false),
-      );
-      final second = controller.select(const BoardPreferences(lastMove: false));
-      read.complete(const BoardPreferences().encode());
-      await initializing;
-      expect(controller.value.lastMove, isFalse);
-      gate.complete();
-      await Future.wait([first, second]);
-      expect(BoardPreferences.decode(written.last).lastMove, isFalse);
-      controller.dispose();
-    },
-  );
+  test('queued writes cannot override newer choices', () async {
+    final gate = Completer<void>();
+    final written = <String>[];
+    final controller = BoardPreferencesController(
+      write: (value) async {
+        if (written.isEmpty) await gate.future;
+        written.add(value);
+      },
+    );
+    final first = controller.select(const BoardPreferences(coordinates: false));
+    final second = controller.select(const BoardPreferences(lastMove: false));
+    expect(controller.value.lastMove, isFalse);
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(BoardPreferences.decode(written.last).lastMove, isFalse);
+    controller.dispose();
+  });
 
   test('failed writes report a retryable error', () async {
     var fail = true;
@@ -127,41 +125,78 @@ void main() {
     );
   });
 
-  testWidgets('target chooser Cancel and Done are independent and accessible', (
-    tester,
-  ) async {
-    final controller = BoardPreferencesController();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      BoardPreferencesScope(
-        controller: controller,
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(
-            body: SingleChildScrollView(child: BoardSettingsSection()),
+  testWidgets(
+    'target picker applies a choice on tap, Cancel keeps it, and is accessible',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final controller = BoardPreferencesController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        BoardPreferencesScope(
+          controller: controller,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: SingleChildScrollView(child: BoardSettingsSection()),
+            ),
           ),
         ),
-      ),
-    );
-    final target = find.byKey(const ValueKey('board-drag-target'));
-    await tester.ensureVisible(target);
-    await tester.tap(target);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('board-target-square')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(controller.value.dragTarget, cg.DragTargetKind.circle);
-    await tester.tap(target);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('board-target-none')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    expect(controller.value.dragTarget, cg.DragTargetKind.none);
-    expect(controller.value.coordinates, isTrue);
-  });
+      );
+      final target = find.byKey(const ValueKey('board-drag-target'));
+      Finder choice(String label) => find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(label),
+      );
+      await tester.ensureVisible(target);
+      expect(
+        tester.getSemantics(target),
+        isSemantics(label: 'Dragged piece target: Circle', isButton: true),
+      );
+
+      // Cancel closes without changing the target.
+      await tester.tapAndSettle(target);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(RadioListTile<cg.DragTargetKind>), findsNWidgets(3));
+      for (final (label, kind) in [
+        ('Circle', cg.DragTargetKind.circle),
+        ('Square', cg.DragTargetKind.square),
+        ('None', cg.DragTargetKind.none),
+      ]) {
+        final tile = find.ancestor(
+          of: choice(label),
+          matching: find.byType(RadioListTile<cg.DragTargetKind>),
+        );
+        expect(
+          tester.getSemantics(tile),
+          isSemantics(
+            label: label,
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: kind == cg.DragTargetKind.circle,
+            isEnabled: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+      expect(find.text('Done'), findsNothing);
+      await tester.tapAndSettle(find.text('Cancel'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(controller.value.dragTarget, cg.DragTargetKind.circle);
+
+      // Choosing a radio applies it at once and closes the picker.
+      await tester.tapAndSettle(target);
+      await tester.tapAndSettle(choice('None'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(controller.value.dragTarget, cg.DragTargetKind.none);
+      expect(controller.value.coordinates, isTrue);
+      expect(
+        tester.getSemantics(target),
+        isSemantics(label: 'Dragged piece target: None', isButton: true),
+      );
+      semantics.dispose();
+    },
+  );
 
   for (final locale in AppLocalizations.supportedLocales) {
     testWidgets(
@@ -172,7 +207,7 @@ void main() {
         for (final size in [const Size(320, 640), const Size(640, 320)]) {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = size;
-          await tester.pumpWidget(
+          await tester.pumpWidgetAndSettle(
             BoardPreferencesScope(
               controller: controller,
               child: MaterialApp(
@@ -190,12 +225,11 @@ void main() {
               ),
             ),
           );
-          await tester.pumpAndSettle();
           final last = find.byKey(const ValueKey('board-drag-target'));
           await tester.ensureVisible(last);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(find.byType(SwitchListTile), findsNWidgets(5));
+          expect(find.byType(SwitchSettingTile), findsNWidgets(5));
         }
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
@@ -206,34 +240,28 @@ void main() {
   testWidgets(
     'Review preference rebuild retains controller, position, selection and annotations',
     (tester) async {
-      tester.view.physicalSize = const Size(576, 1280);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      setTestView(tester, const Size(576, 1280));
       final prefs = BoardPreferencesController();
       addTearDown(prefs.dispose);
       final session = AnalysisSession.fromPgn(
         File('test/fixtures/analysis-selection.pgn').readAsStringSync(),
       );
-      await tester.pumpWidget(
+      await tester.pumpWidgetAndSettle(
         BoardPreferencesScope(
           controller: prefs,
           child: MaterialApp(
             home: ReviewPage(
-              positions: session.positions,
-              uciMoves: session.uciMoves,
-              sanMoves: session.sanMoves,
-              pgn: session.pgn,
+              source: NativeTree.fromPgn(session.pgn),
               playerIsWhite: true,
               initialCurrentFen: session.positions[40],
-              onHome: () {},
+
+              onHome: () => true,
               evaluator: (_) async => const StockfishReview(0, 'e5b8'),
               maiaEvaluator: (_, _) async => null,
             ),
           ),
         ),
       );
-      await tester.pumpAndSettle();
       final finder = find.byType(cg.Chessboard);
       final before = tester.widget<cg.Chessboard>(finder);
       final state = tester.state(finder);
@@ -260,8 +288,7 @@ void main() {
       expect(after.shapes, before.shapes);
       expect(after.annotations, before.annotations);
       expect(after.controller.animationDuration, Duration.zero);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
+      await tester.pumpWidgetAndSettle(const SizedBox.shrink());
     },
   );
 }
