@@ -11,7 +11,9 @@ and locked Dart dependencies are used.
 ## Current source pins
 
 Use the pins in the **checked-out commit**, including when reproducing an older
-release. Current main selects Flutter 3.47.8 / Dart 3.13.7 and Gradle 9.9.2.
+release. Current main selects Flutter 3.47.8 / Dart 3.13.7 and Gradle 9.9.4. The wrapper and offline guard pin the official checksum for the
+December 10 fixes: [Kotlin DSL plugin accessors](https://github.com/gradle/gradle/security/advisories/GHSA-586q-8676-p43g)
+and [repository filters](https://github.com/gradle/gradle/security/advisories/GHSA-882j-w269-vr32).
 The authoritative files are [`.fvmrc`](.fvmrc), the
 [Gradle wrapper](android/gradle/wrapper/gradle-wrapper.properties), and their
 reviewed guards in `tool/prepare_reproducible_flutter_sdk.py` and
@@ -55,6 +57,19 @@ libraries because the NDK otherwise gives byte-identical native code different
 20-byte IDs. The release commit timestamp is also passed into their CMake task
 inputs, preventing a stale native cache from retaining an older `__DATE__`
 value.
+
+`tool/verify_native_build_ids.py` rejects GNU build IDs in the rebuilt JNI and
+Stockfish libraries for every packaged ABI. Both the release wrapper and APK
+verification run this guard, so a regression fails on the first build rather
+than waiting for a second-host comparison. Prebuilt Flutter/ONNX libraries keep
+their upstream IDs. Disabling these IDs costs automatic debug-symbol lookup for
+the affected libraries; it does not change app signing or execution.
+
+F-Droid's recipe builds the checked-out project's Gradle configuration, so it
+inherits these linker options. Carry the JNI configuration with that dependency
+when promoting to Stable. Do not strip IDs only in F-Droid YAML: the developer
+APK and F-Droid rebuild must apply the same configuration before signing. Never
+rewrite a published tag or its historical recipe to apply this policy retroactively.
 
 The pinned `multistockfish_light` package downloads the Stockfish 19 Light NNUE
 network during CMake configuration. Before every release build, Mobile Maia

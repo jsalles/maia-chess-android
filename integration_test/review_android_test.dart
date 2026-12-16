@@ -1,3 +1,6 @@
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:sound_effect/sound_effect.dart';
+
 import '../test/fixtures/saved_game.dart';
 import '../test/support/legacy_tree_fixture.dart';
 
@@ -13,6 +16,7 @@ import 'package:dartchess/dartchess.dart' as dc;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:maia_chess/l10n/app_localizations.dart';
 import 'package:maia_chess/main.dart';
 
 import '../test/fixtures/variation_navigation_game.dart';
@@ -22,18 +26,123 @@ import '../test/fixtures/home_board_setup.dart';
 import '../test/fixtures/nested_takeback_game.dart';
 import 'fixtures/maia3_reference.dart';
 
+const bookGame = '1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Bc4 Nxe4 5. Nxe4 d5 *';
+
+Future<void> waitForBook(WidgetTester tester, bool Function() ready) async {
+  final until = DateTime.now().add(const Duration(minutes: 2));
+  while (!ready() && DateTime.now().isBefore(until)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+  }
+  expect(ready(), isTrue, reason: 'Book Android acceptance timed out');
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(
-    () => maiaEngineChannel.invokeMethod<void>('setKeepScreenOn', {
-      'enabled': true,
-    }),
-  );
-  tearDownAll(
-    () => maiaEngineChannel.invokeMethod<void>('setKeepScreenOn', {
-      'enabled': false,
-    }),
-  );
+  setUpAll(WakelockPlus.enable);
+  tearDownAll(WakelockPlus.disable);
+
+  group('Native Book review', () {
+    IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+    setUpAll(OpeningNames.load);
+    for (final quality in GameAnalysisQuality.values) {
+      testWidgets(
+        '${quality.name}: offline native Book review, count navigation and PGN export',
+        (tester) async {
+          try {
+            final source = NativeTree.fromPgn(bookGame);
+            await tester.pumpWidget(
+              MaterialApp(
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: ReviewPage(
+                  source: source,
+                  playerIsWhite: true,
+                  onHome: () => true,
+                  gameAnalysisQuality: quality,
+                  // Maia is independent of Book; Stockfish and the classifier remain real.
+                  maiaEvaluator: (_, _) async => null,
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.byTooltip('Computer analysis'));
+            await tester.pumpAndSettle();
+            await tester.ensureVisible(find.text('Run computer analysis'));
+            await tester.tap(find.text('Run computer analysis'));
+            await tester.pump();
+            await waitForBook(
+              tester,
+              () =>
+                  find
+                      .byType(MoveClassificationSummary)
+                      .evaluate()
+                      .isNotEmpty &&
+                  find
+                      .byKey(const ValueKey('cancel-computer-analysis'))
+                      .evaluate()
+                      .isEmpty,
+            );
+            expect(
+              tester
+                  .widget<MoveClassificationSummary>(
+                    find.byType(MoveClassificationSummary),
+                  )
+                  .book
+                  .lastPly,
+              10,
+            );
+            expect(
+              tester
+                  .widget<AnalysisGraph>(find.byType(AnalysisGraph))
+                  .classifications,
+              isEmpty,
+            );
+            final summary = tester.widget<MoveClassificationSummary>(
+              find.byType(MoveClassificationSummary),
+            );
+            expect(summary.book.pliesFor(true), [1, 3, 5, 7, 9]);
+            expect(summary.book.pliesFor(false), [2, 4, 6, 8, 10]);
+            await tester.tap(find.byTooltip('Share and export'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Copy PGN'));
+            await tester.pumpAndSettle();
+            final copy = (await Clipboard.getData(Clipboard.kTextPlain))!.text!;
+            final imported = NativeTree.fromPgn(copy);
+            expect(
+              PgnAnalysisAnnotations.read(imported).classifications,
+              isEmpty,
+            );
+            expect(copy, isNot(contains('Book')));
+            expect(
+              BookReview.fromPositions(
+                imported.playedNodes.map((n) => n.position.fen).toList(),
+              ).lastPly,
+              10,
+            );
+            final row = find.byKey(const ValueKey('classification-row-book'));
+            final whiteCount = find
+                .descendant(of: row, matching: find.byType(InkWell))
+                .first;
+            await tester.ensureVisible(whiteCount);
+            await tester.tap(whiteCount);
+            await tester.pumpAndSettle();
+            await tester.tap(find.byTooltip('Move list'));
+            await tester.pumpAndSettle();
+            expect(find.byType(BookReviewIcon), findsWidgets);
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+          } finally {
+            await StockfishAnalyzer.instance.close();
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 4)),
+      );
+    }
+  });
 
   testWidgets(
     'real sound bridge loads, plays, releases and reloads all clips',
@@ -69,7 +178,7 @@ void main() {
         isA<PlatformException>().having(
           (error) => error.code,
           "code",
-          "sound_load_failed",
+          "Failed to load sound",
         ),
       ),
     );
@@ -422,7 +531,7 @@ void main() {
   }
 
   String? fixtureEvent(RecentSession game) =>
-      dc.PgnGame.parsePgn(game.data['pgn'] as String).headers['Event'];
+      savedGameTree(game.data).headers['Event'];
 
   Future<RecentSession> recentFixture(String event) async =>
       (await ActiveSessionStore.recent()).singleWhere(
@@ -582,7 +691,7 @@ void main() {
       expect(saved['electronicBoard'], isNull);
       await tester.tap(find.byKey(const ValueKey('game-home-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.tap(find.widgetWithText(TextButton, 'Yes'));
       await waitFor(
         tester,
         () => find.text('Recent games').evaluate().isNotEmpty,
@@ -652,8 +761,8 @@ void main() {
     Navigator.of(tester.element(find.byType(AlertDialog))).pop();
     await tester.pumpAndSettle();
     final saved = (await loadActiveSession())!;
-    expect(saved['pgn'], contains('Android legacy note'));
-    final root = TreeFixture.parseTree(saved['pgn'] as String).single;
+    expect(savedGamePgn(saved), contains('Android legacy note'));
+    final root = TreeFixture.parseTree(savedGamePgn(saved)).single;
     expect(root.sanMoves, ['e4', 'e5']);
     expect(root.children.single.sanMoves, ['c5', 'Nf3']);
     await tester.tap(find.byKey(const ValueKey('game-share-menu')));
@@ -661,7 +770,7 @@ void main() {
     await tester.tap(find.text('Copy PGN'));
     await tester.pumpAndSettle();
     final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-    expect(clipboard!.text, saved['pgn']);
+    expect(clipboard!.text, savedGamePgn(saved));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -732,15 +841,15 @@ void main() {
       maia.reply('g1g2');
       await tester.pumpAndSettle();
       final before = (await loadActiveSession())!;
-      checkLine(before['pgn'] as String);
+      checkLine(savedGamePgn(before));
       for (var visit = 0; visit < 3; visit++) {
         await action('Analysis Board');
         await waitForRealEvaluation(tester);
         Navigator.of(tester.element(find.byType(ReviewPage))).pop();
         await tester.pumpAndSettle();
         final saved = (await loadActiveSession())!;
-        checkLine(saved['pgn'] as String);
-        expect(saved['pgn'], before['pgn']);
+        checkLine(savedGamePgn(saved));
+        expect(savedGamePgn(saved), savedGamePgn(before));
         expect(savedGameMoves(saved), savedGameMoves(before));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
@@ -751,7 +860,7 @@ void main() {
       await tester.tap(find.text('Copy PGN'));
       await tester.pumpAndSettle();
       final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-      expect(clipboard?.text, before['pgn']);
+      expect(clipboard?.text, savedGamePgn(before));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -867,7 +976,7 @@ void main() {
         await tester.tap(find.text('Copy PGN'));
         await tester.pumpAndSettle();
         final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
-        expect(clipboard!.text, before.data['pgn']);
+        expect(clipboard!.text, savedGamePgn(before.data));
         await tester.tap(find.byTooltip('New game'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
@@ -958,7 +1067,7 @@ void main() {
       await prefs.setBool('premovePenalty', true);
       await prefs.setBool('humanTiming', false);
       final releaseReply = Completer<void>();
-      var requests = 0;
+      var nextTurnRequested = false;
       await ActiveSessionStore.save(
         gameRecord(
           playerWhite: false,
@@ -973,8 +1082,12 @@ void main() {
           home: GamePage(
             clockFactory: () => TestClock(17),
             maiaEvaluator: (positions, elo) async {
-              requests++;
-              if (requests > 1) return Completer<Float32List>().future;
+              // Focus restoration can restart the same initial request. Hold
+              // the next turn by position, not by invocation count.
+              if (positions.length > 1) {
+                nextTurnRequested = true;
+                return Completer<Float32List>().future;
+              }
               final policy = await MaiaInferenceQueue.predict({
                 'tokens': MaiaEncoding.historicalTokens(positions),
                 'selfElo': elo,
@@ -994,11 +1107,12 @@ void main() {
         tester,
         () => find.byType(cg.Chessboard).evaluate().isNotEmpty,
       );
+      await waitFor(tester, () => boardOf(tester).controller.interactive);
       await queueMove(tester, 'g8f6');
       await queueMove(tester, 'f6g4');
       expect(find.byKey(const ValueKey('premove-queue')), findsOneWidget);
       releaseReply.complete();
-      await waitFor(tester, () => requests == 2);
+      await waitFor(tester, () => nextTurnRequested);
       Map<String, dynamic>? saved;
       for (var i = 0; i < 100; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -1009,7 +1123,7 @@ void main() {
       // Normal play's first move is free and earns no increment; the human
       // premove still pays the approved 100 ms charge and earns its increment.
       expect((saved['clockHistory'] as List).last, [5000, 6900]);
-      final pgn = dc.PgnGame.parsePgn(saved['pgn'] as String);
+      final pgn = dc.PgnGame.parsePgn(savedGamePgn(saved));
       expect(pgn.headers['TimeControl'], '180+2');
       expect(
         dc.PgnComment.fromPgn(pgn.moves.mainline().last.comments!.single).clock,
@@ -1046,7 +1160,9 @@ void main() {
       await store.save(second);
       final secondId = (await store.recent()).first.id;
       await store.open(firstId);
-      final obstruction = Directory('${directory.path}/active.json.pending');
+      // A folder in place of the live-game file makes the next save fail.
+      await File('${directory.path}/active.json').delete();
+      final obstruction = Directory('${directory.path}/active.json');
       await obstruction.create();
       Map<String, dynamic>? selected;
       var attempts = 0;
@@ -1084,7 +1200,7 @@ void main() {
             find.byKey(ValueKey('recent-game-$secondId')).evaluate().isNotEmpty,
       );
       expect(
-        find.widgetWithText(ListTile, 'Player — Maia 1600'),
+        find.widgetWithText(ListTile, 'vs Maia 1600'),
         findsNWidgets(2),
       );
       await tester.tap(find.byKey(ValueKey('recent-game-$secondId')));

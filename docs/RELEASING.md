@@ -55,12 +55,21 @@ sources and upgrade/deferral decisions in a dated dependency review. A promotion
 is not a reason to blindly update all locked versions: native engine or toolchain
 changes need their own compatibility, performance and reproducibility evidence.
 
+For federated Flutter plugin upgrades, align the complete platform family with
+the inspected upstream lockfile and compile Android before freezing the
+candidate; Linux Dart analysis alone does not compile every platform branch.
+
 Alongside this audit, complete the [Lichess offline-core sync review](../lib/src/lichess/UPSTREAM.md#release-cycle-sync)
 for Stable's inventory, including evidence carried from Preview. Pin the inspected
 current upstream commit and record changes taken or declined/deferred with reasons.
 Port applicable shared fixes with a linked Preview companion; document inventory
 differences while features await promotion. An empty inventory or a bootstrap
 comparison is not a completed core sync. The qualification gates below still apply.
+
+Checks first calls the reusable dependency-cache workflow. Its sole writer
+saves fully resolved artifacts on success; the audit and Android jobs wait for
+it and restore read-only. GitHub isolates PR caches from main. A read-only PR
+warmup does not populate a cache, so it must not be used as the producer.
 
 The `dependencies` job runs on pull requests, pushes and manual release runs.
 It resolves the **release** Android Maven graph without building the APK, then

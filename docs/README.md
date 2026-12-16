@@ -6,20 +6,28 @@ Start with the [README](../README.md), [user guide](USER_GUIDE.md), [privacy](..
 
 - [Step-by-step Stable build and installation guide](BUILD_YOUR_OWN_APK.md), including your own signing key. This is separate from the maintainer release and publishing process.
 
+## Stable 2.8
+
+- [Release notes](release-notes/v2.8.0.md), [verification and distribution](release-notes/v2.8.0-verification.md), and [channel status](BUILD_CHANNELS.md).
+- [Seven current store screenshots and provenance](screenshots/20261212_stable_2_8_gallery.md).
+- [Analysis and review](ANALYSIS_AND_REVIEW.md), [PGN and Recent games](PGN_AND_RECENT_GAMES.md), [Settings](MAIA_SETTINGS.md), [play and clocks](PLAY_AND_CLOCKS.md), [drills](DRILLS.md), and [board scanning](BOARD_SCANNER.md).
+
 <a id="stable-27-promotion"></a>
 
 ## Stable 2.7
+
+- [2.7.1 release notes](release-notes/v2.7.1.md), [verification and distribution](release-notes/v2.7.1-verification.md), and [preparation record](stable-2.7.1-preparation.md).
 
 - [Source selection, open-PR overlap, readiness and deferred work](stable-2.7-preparation.md)
 - [Release notes](release-notes/v2.7.0.md) and [qualification and distribution](release-notes/v2.7.0-verification.md) and [published release history](release-notes/README.md)
 - [Channel and publication status](BUILD_CHANNELS.md)
 - [Owner decisions and Lichess baseline](LICHESS_DIFFERENCES.md)
-- [Current screenshot provenance](screenshots/20261205_stable_2_7_provenance.md)
+- [Historical 2.7 screenshot provenance](screenshots/20261205_stable_2_7_provenance.md)
 
 ## Features and architecture
 
-- [Home](HOME_LAYOUT_27.md), [endgame drills](ENDGAME_DRILLS_27.md) and [offline scanning](BOARD_SCANNER_27.md)
-- [Maia drills (fork)](DRILLS.md): opening, endgame and custom drills against Maia
+- [Home](HOME_LAYOUT_27.md), [endgame drills](DRILLS.md) and [offline scanning](BOARD_SCANNER.md)
+- [Maia drills (fork)](MAIA_DRILLS.md): opening, endgame and custom drills against Maia
 - [Scanner inclusion decision](decisions/2026-11-30-board-scanner-stable.md) and [Lichess comparison](BOARD_SCANNER_LICHESS_AUDIT.md)
 - [Architecture, native tree, clocks and handoffs](ARCHITECTURE.md)
 - [Storage, startup and recovery](session-storage.md)

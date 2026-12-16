@@ -69,46 +69,12 @@ class DrillAnalyzer {
         ? await OpenBrillyFinderAssets.load()
         : null;
     if (_cancelled) return null;
-    var materialCache = <String, int>{};
-    if (evaluator == null) {
-      // Match Game Review: confirm provisional standout moves with a deeper
-      // search before publishing the final classification.
-      final provisional = MoveClassifier.startOffMainIsolate(
-        scores: scores,
-        positions: positions,
-        uciMoves: uciMoves,
-        requireReliableComparisons: false,
-        exchangeModelJson: exchangeModel,
-      );
-      _job = provisional;
-      final List<ClassifiedMove> provisionalMoves;
-      try {
-        provisionalMoves = await provisional.result;
-        materialCache = provisional.materialCache;
-      } finally {
-        await provisional.terminated;
-        _job = null;
-      }
-      if (_cancelled) return null;
-      final confirmed = await StockfishAnalyzer.instance.confirmAnnotations(
-        quality: quality,
-        scores: scores,
-        positions: positions,
-        uciMoves: uciMoves,
-        classifiedMoves: provisionalMoves,
-        scope: _scope,
-        isCurrent: () => !_cancelled,
-      );
-      scores
-        ..clear()
-        ..addAll(confirmed);
-    }
-    if (_cancelled) return null;
+    // Like Game Review since Stable 2.8, classify once from the full-game
+    // scores; there is no separate confirmation search.
     final job = MoveClassifier.startOffMainIsolate(
       scores: scores,
       positions: positions,
       uciMoves: uciMoves,
-      materialCache: materialCache,
       exchangeModelJson: exchangeModel,
     );
     _job = job;

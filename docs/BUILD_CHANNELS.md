@@ -1,12 +1,44 @@
 # Build channels and promotion status
 
-Stable **2.7.0 / code 85** is published on GitHub and Zapstore. F-Droid’s public catalog remains a separate upstream process. Channels retain separate packages and publication records.
+Stable **2.8.0 / code 87** is published on GitHub and Zapstore. F-Droid catalog
+publication follows its separate upstream process. Channels retain separate
+packages and publication records.
 
 | Channel | Published release | Package / model | Source policy |
 | --- | --- | --- | --- |
-| Stable | [Published Stable releases](https://github.com/Dash1971/maia-chess-android/releases/latest) | `com.dash1971.maia_chess`, blue icon, 79M | 2.7.0 / code 85; full Stable release procedure. |
-| Preview | [Current Preview and Dev status](https://github.com/Dash1971/maia-chess-android-preview/blob/main/docs/BUILD_CHANNELS.md) | Gold icon; 79M | Preview owns its current version, testing scope and release history. |
-| Dev | [Dev releases](https://github.com/Dash1971/maia-chess-android-preview-dev/releases) | `com.dash1971.maia_chess.preview.dev`, red icon, 5M | Canonical Preview source, separate Dev procedure; automatic detailed diagnostics remain Dev-only. |
+| Stable | [Published Stable releases](https://github.com/Dash1971/maia-chess-android/releases/latest) | `com.dash1971.maia_chess`, blue icon, 79M | 2.8.0 / code 87; full Stable release procedure. |
+| Preview | [Current Preview and Dev status](https://github.com/Dash1971/maia-chess-android-preview/blob/main/docs/BUILD_CHANNELS.md) | Gold icon; 79M | Canonical `preview` source; this release feed retains Preview versions and release history. |
+| Dev | [Dev releases](https://github.com/Dash1971/maia-chess-android-preview-dev/releases) | `com.dash1971.maia_chess.preview.dev`, red icon, 5M | Canonical repository's `preview` source, separate Dev procedure; automatic detailed diagnostics remain Dev-only. |
+
+## Repository and branch ownership
+
+[The canonical repository](https://github.com/Dash1971/maia-chess-android) owns
+source, current documentation, issues and PRs for every channel. Development
+targets its `preview` branch; Stable `main` receives tested Preview changes after
+promotion approval. The separate Preview repository retains Preview build
+releases and historical source/discussions, rather than a second development
+stream. Existing app identities, signing, data separation, release gates and
+Obtainium/download URLs stay in place. Branch/build/publication consolidation
+and its validation are tracked in [#139](https://github.com/Dash1971/maia-chess-android/issues/139).
+The branch name does not select Android packaging: the current unflavored build
+is Stable. Preview release preparation must preserve its existing channel
+configuration until the unified build settings are reviewed and qualified.
+
+## Stable 2.8.0 distribution — December 12, 2026
+
+- [GitHub 2.8.0](https://github.com/Dash1971/maia-chess-android/releases/tag/v2.8.0): public; exact tag, original-signed upgrade, public APK/signature and independent F-Droid binary comparison verified.
+- [Zapstore](https://zapstore.dev/apps/com.dash1971.maia_chess): 2.8.0 / code 87 publicly served. Signed app/release/asset events, approved Markdown, all seven screenshots and rendered website verified; the advertised APK matches GitHub.
+- [F-Droid](https://f-droid.org/packages/com.dash1971.maia_chess/): official local detection finds 2.8.0 / code 87 / source `696ade1f` with unchanged inherited instructions. At 07:12 UTC its catalog served 2.7.1 / code 86; no relevant open update request was observed. Upstream request/build/catalog publication remains pending. The release operator owns the next status check; no scheduled background monitor is configured.
+
+[Qualification, distribution and cleanup](release-notes/v2.8.0-verification.md). The seven approved Fastlane screenshots are committed in the immutable release source for F-Droid's normal update process.
+
+## Stable 2.7.1 distribution — December 7, 2026
+
+- [GitHub 2.7.1](https://github.com/Dash1971/maia-chess-android/releases/tag/v2.7.1): published; public download, signer/model checks and independent official F-Droid binary comparison passed.
+- [Zapstore](https://zapstore.dev/apps/com.dash1971.maia_chess): 2.7.1 / code 86 publicly served; signed events, advertised download, original description and all six screenshots verified.
+- [F-Droid](https://f-droid.org/packages/com.dash1971.maia_chess/): official local detection finds 2.7.1 / code 86 / source `18f8ca83` with unchanged inherited instructions. At 03:10 UTC its catalog served 2.6.0 / code 84; no relevant open update request was observed. Request/build/catalog publication remains pending upstream. The release operator owns follow-up; no background monitor is configured.
+
+[Qualification, distribution and cleanup](release-notes/v2.7.1-verification.md). The six selected Fastlane screenshots are included in the immutable 2.7.1 source for F-Droid's normal update process.
 
 ## Stable 2.7.0 distribution — December 5, 2026
 

@@ -1,8 +1,8 @@
 # Mobile Maia user guide
 
-This guide describes **Stable 2.7**. See the [2.7 release notes](release-notes/v2.7.0.md). Downloads are listed on the [published release page](https://github.com/Dash1971/maia-chess-android/releases/latest).
+This guide describes **Stable 2.8**. See the [2.8 release notes](release-notes/v2.8.0.md). Downloads are listed on the [published release page](https://github.com/Dash1971/maia-chess-android/releases/latest).
 
-Current UI images are host renders of the promoted widgets with synthetic data, not Android APK qualification. [Capture provenance](screenshots/20261205_stable_2_7_provenance.md) identifies their source and limits. Older game examples are explicitly dated.
+Stable 2.8 workflows are documented in [Analysis and review](ANALYSIS_AND_REVIEW.md), [Recent games and PGN](PGN_AND_RECENT_GAMES.md), [Settings](MAIA_SETTINGS.md), [Play and clocks](PLAY_AND_CLOCKS.md), [Drills](DRILLS.md) and [Board scanner](BOARD_SCANNER.md). The [seven-image gallery](screenshots/20261212_stable_2_8_gallery.md) is published on GitHub and Zapstore. The older Home screenshot below retains its dated provenance; the other six illustrations use the current 2.8 gallery.
 
 ## Contents
 
@@ -34,7 +34,7 @@ PGN files enter through **Recent games → Import PGN** or **Analysis Board → 
 The quick controls follow Lichess's order:
 **1+0, 2+1, 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+10, 30+0, 30+20**.
 The first number is minutes per player; the second is seconds added after each
-move. Custom minutes and increment are also available. Clocks pause when the playing screen loses visible foreground focus, including during Analysis, and resume when it returns. Menus, dialogs and promotion do not pause the clock. The first legal move after starting or resuming begins the clock without increment; later moves add increment. A takeback refunds neither time nor increment. Timed
+move. Custom minutes and increment are also available. Clocks pause when the playing screen loses visible foreground focus, including during Analysis, and resume when it returns. Menus and promotion do not pause the clock. Draw-claim dialogs pause both the clock and Maia until you answer. The first legal move after starting or resuming begins the clock without increment; later moves add increment. A takeback refunds neither time nor increment. Timed
 PGNs use a standard `TimeControl` header and per-move `[%clk ...]` comments to
 millisecond precision; unlimited games do not invent clock data.
 
@@ -95,44 +95,18 @@ check, selection, premove or analysis overlays.
 
 ## Advanced play and review settings
 
-![Current game settings](screenshots/20261205_stable_2_7_game-settings.png)
+Open Settings from Home. Theme controls the background and system colors.
+Game settings contains sounds, touch feedback, clock tenths, premoves, automatic
+threefold claims and human timing. Engine settings contains Temperature, Top-P,
+opening variety, move history and opt-in sampling capture. Analysis settings
+contains the primary Maia rating, optional second Maia and analysis quality.
+Chessnut controls board sounds; Diagnostics provides reset and copy actions.
+Reset keeps saved games, resumable drills and sampling data.
 
-![Current engine settings](screenshots/20261205_stable_2_7_engine-settings.png)
+![Stable 2.8 Settings example](../fastlane/metadata/android/en-US/images/phoneScreenshots/5.png)
 
-![Current analysis settings](screenshots/20261205_stable_2_7_analysis-settings.png)
-
-These examples enable the optional second Maia and use synthetic sampling data; both options default off.
-
-Settings groups Language, Appearance, Board, Game, Engine, Analysis and Chessnut
-options. **Reset settings to default**, above Copy diagnostics, asks for confirmation and keeps saved
-games and sampling data.
-
-
-
-**Game** groups premoves, the indented 100 ms premove charge and multiple-premove
-options, human move timing, Game sounds and Touch feedback. **Engine** groups
-Temperature, Top-P, opening variety, move history and sampling data. **Analysis**
-controls review ratings, the optional second Maia engine, score display and
-review quality. New preferences and a confirmed Settings reset use:
-
-| Setting | Default |
-| --- | --- |
-| Appearance | Dark, green accents; system colors and pure black off |
-| Time control | Unlimited |
-| Human move timing | On when unset, including upgrades; explicit off preserved |
-| Play Maia rating | 1500 |
-| Maia analysis rating | 1500 |
-| Optional second Maia analysis rating | 2600; engine off |
-| Temperature / Top-P | 1.0 / 0.95 |
-| Max variety in opening | On |
-| Include analysis in PGN exports | On when opening the screen |
-| Game analysis quality | Fast |
-| Move history / sampling capture / Maia score display | Off |
-
-Existing explicit preferences and frozen saved-game sampling settings are
-preserved. **Balanced** and **Thorough** offer deeper Stockfish review searches.
-**Copy diagnostics** creates a privacy-safe local troubleshooting report and
-never uploads it automatically.
+See the [settings guide](MAIA_SETTINGS.md) for behavior and limits. This example
+demonstrates enabled multiple premoves; it is not a fresh-defaults screenshot.
 
 ## Maia sampling and help
 
@@ -209,17 +183,20 @@ feedback is suppressed while a Chessnut board controls the game; the separate
 
 ## Multiple premoves
 
-Enable **Allow multiple premoves** to plan up to 64 moves while Maia is
-thinking. After each Maia reply, only the next premove runs, and only if it is
-legal in the actual position; an illegal move cancels everything that follows.
-**Cancel premoves** clears the sequence immediately.
+Enable Premoves in Game settings; optionally enable Allow multiple premoves.
+Queue moves on the board while Maia is thinking. The queue is displayed above
+the board and can be canceled. Moves execute in order when legal; an illegal
+premove cancels the remaining sequence. Timed games can enable the fixed 100 ms
+premove charge. Electronic-board games retain their separate input policy.
 
-Premoves are available only for on-screen games. A separate setting can charge
-exactly 0.1 seconds for each executed premove before applying the normal
-increment. With multiple premoves disabled, only one move can be queued.
-With the time charge disabled, premoves have no fixed deduction. Position-changing navigation, takebacks, leaving or restarting the game, and game completion clear the queue. A temporary focus loss retains a queued premove.
+![Queued ladder-mate example](../fastlane/metadata/android/en-US/images/phoneScreenshots/6.png)
+
+The example shows Ra5 followed by queued Rb6, Ra7 and Rb8 in a configured ladder-mate
+position. It uses a held test evaluator for capture, not an engine benchmark.
 
 ## Navigation, takebacks, resignation, and draw offers
+
+While a draw-claim popup is open, the game and clock wait. Automatic threefold claiming is optional and off by default; fifty-move claims still ask. See [current play and clock instructions](PLAY_AND_CLOCKS.md).
 
 The bottom toolbar opens game actions, resigns, and moves backward or forward
 through played positions. Hold Back to jump to the starting position and hold
@@ -288,21 +265,21 @@ adapt to the available space. See [layout details](ADAPTIVE_LAYOUTS_26.md).
 
 ## Opening and endgame drills
 
-**Maia drills** on the home screen lets you practise chosen positions against
-Maia. It is separate from **Endgame drills**, which practises checkmate and
+**Maia drills** on the home screen lets you practice chosen positions against
+Maia. It is separate from **Endgame drills**, which practices checkmate and
 draw technique against the clock.
 Pick openings or named variations, endgame types, or paste your own PGN or FEN.
 Choose your side, Maia's rating and how many of your moves each drill lasts;
 these apply to drills you add next, and you can tap a selected drill to change
-it. Endgame drills play random positions from the chosen type with you as the
-side to move.
+it. Maia endgame drills play random positions from the chosen type with you as
+the side to move.
 
 Each drill replays its line, then you continue against Maia. When the drill
 ends, **Keep playing** extends it, **View report** grades your moves with
 Stockfish, shows your accuracy and key mistakes, and estimates the Maia rating
 that best matches your moves. **Analysis Board** opens the whole drill. Save a
 selection as a preset to reuse it; completed drills are listed in drill history.
-Drills work offline. See [drill details](DRILLS.md).
+Drills work offline. See [Maia drills details](MAIA_DRILLS.md).
 
 ## Analysis Board
 
@@ -394,17 +371,11 @@ This custom-position continuation workflow remains Chessnut-only. Grand Kingdom 
 
 ## Save and share analysis
 
-
-*Include analysis is part of the existing export menu.*
-
-The top menu offers **Save PGN file**, **Share PGN**, **Copy PGN** and **Copy FEN**.
-**Include analysis** applies to PGN actions. Uncheck it
-to omit evaluation tags and the six move-quality symbols from the exported copy.
-Prose comments, clocks, variations and other positional annotations remain, and
-the stored game's analysis is unchanged. The choice lasts while that screen is
-open; no extra popup or persistent setting is added. Save, Share and Copy strip
-analysis in a background worker. Android's system picker and temporary URI grants
-are used, so storage and Internet permissions are not required.
+Use Save PGN file or Share PGN from the game/analysis menu. Android's standard
+file and share dialogs handle the destination. The Include analysis choice
+controls recorded evaluation/quality annotations while preserving comments and
+variations. These actions export a copy and do not change the saved source.
+See [PGN and Recent games](PGN_AND_RECENT_GAMES.md).
 
 ## Build and edit variations
 
@@ -417,11 +388,20 @@ and takeback lines remain in exported PGN.
 
 ## Full-game computer analysis
 
-From a completed or imported game, open **Computer analysis** and choose
-**Run computer analysis**.
-Stockfish analyzes every main-line position locally using the selected Fast,
-Balanced, or Thorough preset. Progress is visible and cancellation is safe;
-there is no server-side quota.
+Open Computer analysis in a game or saved-game review, then run the analysis.
+The graph, accuracy and move-quality counts stay in the normal review layout.
+Use the expand control to open a larger Computer analysis sheet; close it to
+return to the same game and selected position. Graph selections and category
+selections hand back to the normal review view.
+
+Book marks known opening moves using the bundled opening table. It is display
+metadata, not a fabricated PGN quality NAG. Brilliant and other move markings
+retain the recorded analysis semantics. Completed game analysis is kept in that
+saved game; standalone Analysis remains in memory.
+
+![Expanded Computer analysis example](../fastlane/metadata/android/en-US/images/phoneScreenshots/2.png)
+
+See [Analysis and review](ANALYSIS_AND_REVIEW.md).
 
 ## Saved evaluations and move markings
 
@@ -461,65 +441,59 @@ board when it is flipped.
 
 ## Move classifications
 
-Review classifies moves as **Brilliant**, **Good**, **Interesting**, **Dubious**, **Mistake** and **Blunder**. Mobile Maia 2.7 uses pinned Open Brilly Finder **Mute Exchange** evidence for Brilliant; the remaining quality and accuracy meanings are unchanged. Saved awards change only on explicit reanalysis. See [classification behavior and limits](OPEN_BRILLY_FINDER_27.md).
+Review classifies moves as **Brilliant**, **Good**, **Interesting**, **Dubious**, **Mistake** and **Blunder**. Mobile Maia uses pinned Open Brilly Finder **Mute Exchange** evidence for Brilliant; the remaining quality and accuracy meanings are unchanged. Saved awards change only on explicit reanalysis. See [classification behavior and limits](OPEN_BRILLY_FINDER_27.md).
 
 During reanalysis, prior markings remain until replacement classification completes. **Stop** preserves the last completed graph and markings.
 
 ## Recent games and PGN files
 
+Recent loads 20 games at a time and reads lightweight rows. Opening a saved game
+and returning with Back keeps your place without rereading the entire list.
+Starting a new game resets Recent to the top. Speed icons follow Lichess's
+estimated-duration rule; drills use a target and imports use an upload icon.
+Filters and long-press selection support managing collections.
 
+Saved games use SQLite. Existing game files move automatically and are checked
+during the move. Before updating from 2.7, export games you want to keep as PGN.
+2.7.1 or earlier versions cannot read migrated games after a downgrade. Sampling
+data, if enabled, is deleted as part of this upgrade.
+The migration checks are not a backup against later database damage. Imports keep
+supported comments, glyphs, clocks and variations and skip duplicates. Selected
+exports are read-only and can include or omit analysis. A large selection splits
+into numbered PGN files of at most 5 MiB each, so each file imports again. Save asks
+for each file; Share sends the parts together through Android's normal dialogs.
 
+![Recent games example](../fastlane/metadata/android/en-US/images/phoneScreenshots/4.png)
 
-To export a collection, choose **Select games** from the menu (or long-press a
-row), select the games, and tap the export icon. **Include analysis** starts
-checked. Save or share the resulting PGN; uncheck the option to omit evaluation
-tags and the six quality symbols from the exported copy. Stored games retain
-their annotations. Comments, clocks, variations and other positional annotations
-are kept either way. Collection export has no Copy action.
-
-**Recent games** contains completed games and unfinished games (shown as
-**Incomplete**). Each entry identifies the player side and Maia rating (for
-example, **Player — Maia 1600**) and shows the actual result (**1-0**, **0-1**,
-or **1/2-1/2**) or **Incomplete**, plus the original played date. Opening or
-analyzing a record changes neither its date nor its chronological position.
-Older records without a reliable played date show **Date unknown**.
-Only the result text is colored: green for the player's win, red for a loss,
-gray for a draw and gray for Incomplete. A `1-0` is therefore green if you
-played White and red if you played Black; unknown or imported results stay neutral.
-It supports
-multi-select, select all, selected deletion, and delete all. An unfinished
-record becomes the same completed record when play ends.
-Because Android can erase private app data on uninstall, use **Save PGN file**
-or **Share PGN** for an independent copy.
-
-Import and export both allow 5 MiB. **Recent games → ⋮ → Import PGN** adds every game
-from the file, including a single game. Analysis Board offers a multi-game chooser without importing the collection.
-Matching PGNs already saved or repeated within the file are skipped, including
-formatting changes made by our exporter; differently
-annotated or identified copies are kept. Longer imports show progress during validation, duplicate checking and saving; quick imports finish without a dialog. Completion reports imported and skipped counts. Interrupted staging is cleaned
-on the next startup. Home-transition autosaving retains the original saved-game identity. See the
-[import/export guide](RECENT_GAMES_PGN_EXPORT.md) for the exact rules. PGN transfers games and annotations, not
-app settings or live electronic-board session state.
+See [PGN and Recent games](PGN_AND_RECENT_GAMES.md) for limits and recovery.
 
 ## Endgame drills
 
-![Endgame drill setup](screenshots/20261205_stable_2_7_drills.png)
+Open Endgame drills from Home. Choose a drill, Maia's rating and the player's
+time. Checkmate, pawn and rook-ending families use the normal game board and
+controls. Drill clocks start on the first move; Maia receives 30 seconds extra.
 
-Open **Home → Endgame drills**, choose a position family, Maia rating and time, then **Play**. Practice checkmates, pawn endings and defensive positions using the normal playing board, premoves and engine. The goal and tips appear in setup; **Include pawns** is on by default where optional. Timed Maia receives the player's allowance plus 30 seconds.
+![Drill setup example](../fastlane/metadata/android/en-US/images/phoneScreenshots/7.png)
 
-Resume returns to an unfinished attempt. Retry repeats the setup; New position randomizes it. Use **Save** explicitly to put a drill in Recent games. Returning from background resumes automatically. See the [drill guide](ENDGAME_DRILLS_27.md).
+See [Drills](DRILLS.md) for the families and continuation behavior.
 
 ## Scan a board
 
 Open **Home → Scan board** or the camera button in **Board Editor**, then **Take a photo** or **Choose a photo**. Recognition runs offline. Correct the detected pieces and position settings in the shared editor before Analysis or Continue from here. Scan orientation and manual flip carry into Analysis; placement-only scans retain the editor's side, castling choices, counters and en-passant selection.
 
+![Current Board scanner example](../fastlane/metadata/android/en-US/images/phoneScreenshots/3.png)
+
 The scanner targets printed or onscreen 2D diagrams. It does not promise general photographed-board accuracy. Training sources and licensing limits are [disclosed](BOARD_SCANNER_27.md); Stable inclusion was [accepted on that basis](decisions/2026-11-30-board-scanner-stable.md).
+
+From 2.7.1, a camera photo can be recovered on the next launch if
+Android closes Mobile Maia while the camera is open. It opens in Board Editor
+only while Home is idle; starting a game or opening Settings takes priority.
 
 ## Startup, saving and draw claims
 
 Ordinary Home/Back exits keep their confirmation but leave without waiting for a successful save. A failed write shows an error and keeps the last successful checkpoint; latest unsaved moves may be lost. Startup puts that checkpoint into Recent. Existing saved games, preferences and supported legacy JSON game branches remain readable; standalone Analysis is intentionally not migrated. Unknown-format files are skipped and preserved rather than blocking normal use.
 
-For phone play, claim a reached threefold or 50-move position through the game menu. Eligibility is rechecked on confirmation. Fivefold and 75-move endings are automatic, with checkmate taking precedence. On an electronic board, reached threefold ends the game after physical move confirmation. Existing Maia draw offers remain separate. The clock normally keeps running in the claim dialog. When the optional premove penalty is on, time spent in this dialog is not charged.
+For phone play, the game offers a claim when a reached position qualifies for threefold repetition or the fifty-move rule. The clock and Maia wait while you answer; eligibility is rechecked on confirmation. Automatic threefold claiming is optional and off by default; fifty-move claims still ask. Fivefold and 75-move endings are automatic, with checkmate taking precedence. On an electronic board, reached threefold ends the game after physical move confirmation. Existing Maia draw offers remain separate. See [Play and clocks](PLAY_AND_CLOCKS.md#draws).
 
 <a id="about-privacy-and-licences"></a>
 

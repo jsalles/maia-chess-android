@@ -6,14 +6,17 @@ connection is needed to play or analyze. Choose a Maia rating from 600 to 2600,
 explore human move probabilities, and review complete games without daily limits.
 
 <p align="center">
-  <img src="docs/screenshots/20261205_stable_2_7_home.png" width="360" alt="Stable 2.7 Home with Play, Analysis Board, Recent games, Endgame drills and Scan board">
-  <img src="docs/screenshots/20261003_v1_stable_2_2_analysis_board.png" width="360" alt="Portrait Analysis Board from Byrne–Fischer, 1956, with Stockfish and Maia lines and move arrows">
-  <br><sub>Stable 2.7 Home (left; host-widget render). Analysis Board from Byrne–Fischer, 1956 (right; screenshot from Stable 2.2).</sub>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="360" alt="Stable 2.8 Recent games with start times, openings and speed icons">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="360" alt="Stable 2.8 Analysis Board with Stockfish and Maia arrows and Brilliant annotations">
+  <br><sub>Stable 2.8 Recent games (left) and Analysis Board with Byrne–Fischer, 1956 (right). Current-widget captures; see the <a href="docs/screenshots/20261212_stable_2_8_gallery.md">gallery provenance</a>.</sub>
 </p>
 
 ## Download and install
 
-[Stable 2.7.0 release notes](https://github.com/Dash1971/maia-chess-android/releases/tag/v2.7.0) · [Qualification and distribution](docs/release-notes/v2.7.0-verification.md).
+Stable **2.8.0** is available: larger Recent-game libraries, Book markers,
+expanded computer analysis, easier PGN handling and reorganized settings.
+
+[Release notes](https://github.com/Dash1971/maia-chess-android/releases/tag/v2.8.0) · [Verification and store status](docs/release-notes/v2.8.0-verification.md).
 
 [<img src="https://f-droid.org/badge/get-it-on.svg" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/com.dash1971.maia_chess/)
 
@@ -31,14 +34,17 @@ explains installation and optional offline saving.
 
 ## Contents
 
-[Features](#feature-guide) · [Mobile Maia 2.7](#mobile-maia-27) ·
+[Features](#feature-guide) · [Mobile Maia 2.8](#mobile-maia-28) ·
 [User guide](docs/USER_GUIDE.md) · [Electronic boards](#electronic-board-support) ·
-[Contributing](#support-and-contributing) · [Build](#build) ·
+[Contributing](#support-and-contributing) ·
+[Repositories](#repositories-and-branches) · [Build](#build) ·
 [Credits](#credits-and-attributions) · [Documentation](docs/README.md)
 
 ## Feature guide
 
-Mobile Maia 2.7 adds [endgame drills](docs/USER_GUIDE.md#endgame-drills), [offline board scanning](docs/USER_GUIDE.md#scan-a-board), a multi-game PGN chooser, readable annotations and tappable Stockfish lines. [Startup/save behavior](docs/USER_GUIDE.md#startup-saving-and-draw-claims) changes: launch opens Home and Analysis is memory-only.
+Mobile Maia 2.8 adds [paged Recent games and PGN collections](docs/PGN_AND_RECENT_GAMES.md), [Book markers and expanded computer analysis](docs/ANALYSIS_AND_REVIEW.md), [reorganized settings](docs/MAIA_SETTINGS.md), and [improved draw claims and position input](docs/PLAY_AND_CLOCKS.md). Stable 2.8.0 is published on GitHub and Zapstore; F-Droid catalog publication follows its upstream build process.
+
+Endgame drills, offline board scanning, editable PGN annotations and tappable Stockfish lines remain available. Launch opens Home; standalone Analysis is kept in memory, while saved-game review retains your edits.
 
 - Play Maia with configurable ratings, move variety, human timing, clocks, takebacks and multiple premoves.
 - Compare Maia's human move probabilities with Stockfish's best moves and review complete games with evaluation graphs and move-quality markings.
@@ -54,7 +60,15 @@ record version-specific changes.
 <a id="planned-mobile-maia-26"></a>
 <a id="mobile-maia-26"></a>
 
-## Mobile Maia 2.7
+<a id="mobile-maia-27"></a>
+
+<a id="mobile-maia-28-candidate"></a>
+
+## Mobile Maia 2.8
+
+See the [2.8 release notes](docs/release-notes/v2.8.0.md), [analysis guide](docs/ANALYSIS_AND_REVIEW.md), [Recent games guide](docs/PGN_AND_RECENT_GAMES.md) and [seven store screenshots](docs/screenshots/20261212_stable_2_8_gallery.md). Stable 2.8.0 is published. The production-signed 2.7.1 → 2.8.0 migration test passed; export PGNs before upgrading if you are concerned about the small chance of data loss.
+
+These established capabilities from 2.7 remain available:
 
 - A cleaner Home layout.
 - Endgame drills against Maia, including checkmates, pawn endings, and Lucena and Philidor rook endings. Practice premoves and converting under time pressure.
@@ -79,16 +93,30 @@ download. See the [model provenance](MODEL_PROVENANCE.md),
 ## Community
 
 Join the [Mobile Maia forum on Mute Chess](https://mutechess.org/forum/mobile-maia)
-for settings, games and testing discussions. Use the appropriate GitHub issue
-tracker for bugs and feature requests.
+for settings, games and testing discussions. Use [this repository's issue tracker](https://github.com/Dash1971/maia-chess-android/issues)
+for bugs and feature requests in any channel.
 
 ## Support and contributing
 
 Start with [Contributing](CONTRIBUTING.md), [Security](SECURITY.md),
 [Privacy](PRIVACY.md) and the [documentation index](docs/README.md).
-Features are developed in Preview before Stable promotion. Include the app and
-Android versions, device and reproduction steps in bug reports. Use private
-vulnerability reporting for security issues.
+Include the app and Android versions, device and reproduction steps in bug
+reports. Use private vulnerability reporting for security issues.
+
+## Repositories and branches
+
+This repository holds the code, issues and pull requests for every channel.
+
+- **`preview`**: where features and fixes are developed. Open pull requests
+  against this branch.
+- **`main`**: Stable. It only receives Preview code that has been tested and
+  approved for release.
+
+The [Preview repository](https://github.com/Dash1971/maia-chess-android-preview)
+now only publishes Preview builds and keeps its older history and discussions.
+[Report bugs here](https://github.com/Dash1971/maia-chess-android/issues) for
+any channel, including Preview. Download and Obtainium links are unchanged, and
+Stable, Preview and Dev install side by side with separate data.
 
 ## Build
 
@@ -107,7 +135,7 @@ Re-export is separate from ordinary app builds.
 
 ## Electronic-board support
 
-Mobile Maia 2.7 electronic-board support:
+Mobile Maia 2.8 electronic-board support:
 
 | Board | Support | Hardware testing | Notes |
 | --- | --- | --- | --- |
